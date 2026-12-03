@@ -457,7 +457,13 @@ function ProjectEditor() {
   const modeRef = useRef<EditorBuildMode>("build");
   const [ollamaBuild, setOllamaBuild] = useState(false);
   const ollamaBuildRef = useRef(false);
-  useEffect(() => { const on = window.localStorage.getItem("forge.build.ollama") === "on"; setOllamaBuild(on); ollamaBuildRef.current = on; }, []);
+  const [claudeBuild, setClaudeBuild] = useState(false);
+  const claudeBuildRef = useRef(false);
+  useEffect(() => {
+    const claude = window.localStorage.getItem("forge.build.claude") === "on";
+    const on = !claude && window.localStorage.getItem("forge.build.ollama") === "on";
+    setOllamaBuild(on); ollamaBuildRef.current = on; setClaudeBuild(claude); claudeBuildRef.current = claude;
+  }, []);
   const requestModeRef = useRef<EditorBuildMode | null>(null);
   // One-shot pre-approval for the automatic ZIP error fix (OpenRouter build model only).
   const zipAutoApproveRef = useRef(false);
@@ -935,7 +941,9 @@ function ProjectEditor() {
           headers["x-forge-engine"] = choice.engine;
           if (choice.imageBuild) headers["x-forge-image-build"] = "yes";
           const useOllama = ollamaBuildRef.current && choice.mode === "build" && choice.engine === "openrouter";
+          const useClaude = !useOllama && claudeBuildRef.current && choice.mode === "build" && choice.engine === "openrouter";
           if (useOllama) headers["x-forge-build-provider"] = "ollama";
+          if (useClaude) headers["x-forge-build-provider"] = "claude";
           const zipAutoApproved = zipAutoApproveRef.current && choice.engine === "openrouter" && !choice.imageBuild;
           zipAutoApproveRef.current = false;
           const handoffApproved = handoffApproveRef.current && choice.engine === "cloudflare";
@@ -943,7 +951,7 @@ function ProjectEditor() {
           if (handoffApproved) { /* Yes was given in the side chat for this Cloudflare plan. */ }
           else if (scrolltideDraftRef.current) headers["x-forge-scrolltide-draft"] = scrolltideDraftRef.current;
           else if (zipAutoApproved) { /* Owner asked ZIP errors to be fixed immediately with the OpenRouter build model. */ }
-          else if (!(await requestApproval(choice.engine === "cloudflare" ? "cloudflare" : choice.imageBuild ? "openrouter-image" : "openrouter", choice.engine === "cloudflare" ? "Use Cloudflare for this request? Yes approves Neuron usage." : useOllama ? (choice.imageBuild ? "Send the image and text to your Ollama model?" : "Send this build to your Ollama model?") : choice.imageBuild ? "Send the image and text to your selected OpenRouter image model?" : "Send this build to your selected OpenRouter model?"))) throw new Error("Request not approved");
+          else if (!(await requestApproval(choice.engine === "cloudflare" ? "cloudflare" : choice.imageBuild ? "openrouter-image" : "openrouter", choice.engine === "cloudflare" ? "Use Cloudflare for this request? Yes approves Neuron usage." : useClaude ? (choice.imageBuild ? "Send the image and text to your selected Claude model?" : "Send this build to your selected Claude model?") : useOllama ? (choice.imageBuild ? "Send the image and text to your Ollama model?" : "Send this build to your Ollama model?") : choice.imageBuild ? "Send the image and text to your selected OpenRouter image model?" : "Send this build to your selected OpenRouter model?"))) throw new Error("Request not approved");
           headers["x-forge-approved"] = "yes";
           headers["x-forge-auto"] = choice.engine === "cloudflare" ? "on" : "off";
           if (poolFromRef.current) {
@@ -2529,7 +2537,7 @@ function ProjectEditor() {
                         });
                       }}
                     >
-                      <HammerIcon className="h-4 w-4" /> Approve &amp; build with {ollamaBuild ? "Ollama" : "OpenRouter"}
+                      <HammerIcon className="h-4 w-4" /> Approve &amp; build with {claudeBuild ? "Claude" : ollamaBuild ? "Ollama" : "OpenRouter"}
                     </Button>
                     <Button
                       type="button"
@@ -2681,10 +2689,21 @@ function ProjectEditor() {
                 aria-label="Build with Ollama"
                 aria-pressed={ollamaBuild}
                 title={ollamaBuild ? "Builds use your Ollama model (tap to go back to OpenRouter)" : "Use your Ollama model for builds"}
-                onClick={() => { const next = !ollamaBuild; setOllamaBuild(next); ollamaBuildRef.current = next; window.localStorage.setItem("forge.build.ollama", next ? "on" : "off"); toast.success(next ? "Builds now use your Ollama model" : "Builds back on OpenRouter"); }}
+                onClick={() => { const next = !ollamaBuild; setOllamaBuild(next); ollamaBuildRef.current = next; if (next) { setClaudeBuild(false); claudeBuildRef.current = false; window.localStorage.setItem("forge.build.claude", "off"); } window.localStorage.setItem("forge.build.ollama", next ? "on" : "off"); toast.success(next ? "Builds now use your Ollama model" : "Builds back on OpenRouter"); }}
                 className={`h-9 w-9 shrink-0 rounded-lg p-0 text-sm ${ollamaBuild ? "bg-primary/15 text-primary border border-primary/40" : "border border-border text-muted-foreground hover:text-primary"}`}
               >
                 🦙
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                aria-label="Build with Claude"
+                aria-pressed={claudeBuild}
+                title={claudeBuild ? "Builds use your Claude model (tap to go back to OpenRouter)" : "Use your Claude model for builds"}
+                onClick={() => { const next = !claudeBuild; setClaudeBuild(next); claudeBuildRef.current = next; window.localStorage.setItem("forge.build.claude", next ? "on" : "off"); if (next) { setOllamaBuild(false); ollamaBuildRef.current = false; window.localStorage.setItem("forge.build.ollama", "off"); } toast.success(next ? "Builds now use your Claude model" : "Builds back on OpenRouter"); }}
+                className={`h-9 shrink-0 rounded-lg px-2 text-xs font-semibold ${claudeBuild ? "bg-primary/15 text-primary border border-primary/40" : "border border-border text-muted-foreground hover:text-primary"}`}
+              >
+                Claude
               </Button>
               </div>
               {!isStreaming && !remoteWorking && (

@@ -6,3 +6,4 @@
 - Finished React/Vite edits pass build-check.ts links then real tsc in E2B (agent-tools.server.ts), max 3 repairs.
 - Ollama builds go through src/lib/ollama-native.ts (native /api/chat with num_ctx and sliced prompt warm-up); Ollama's /v1 cannot raise its 4k default context and tunnels drop silent waits after ~100s.
 - Side chat (assistant.functions.ts) only reads and plans; Yes hands work to the build screen via ?handoff=, where Cloudflare Plan runs before the OpenRouter build, so chat never starts build jobs. Chat images go only to the in-charge chat engine; OpenRouter reads one only after the owner taps Retry with OpenRouter (chat-handoff.ts).
+- Claude build (claude-build*.ts): key + model in platform_integration_keys service build_claude, saved only after a free /v1/models test; build screen sends x-forge-build-provider: claude and chat.ts uses Anthropic's OpenAI-compatible endpoint directly with no ping and no fallback to OpenRouter/Cloudflare.

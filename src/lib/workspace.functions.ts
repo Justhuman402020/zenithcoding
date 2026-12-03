@@ -88,3 +88,34 @@ export const listRecentModelCalls = createServerFn({ method: "GET" }).middleware
     if (error) throw new Error("Could not load recent models");
     return { rows: (rows ?? []) as Array<{ id: string; provider: string; model: string; base_url: string | null; section: string; key_index: number | null; created_at: string; first_token_ms: number | null; total_ms: number | null; status: string; error_short: string | null }> };
   });
+export const testClaudeKey = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
+  .inputValidator((d: { apiKey: string }) => z.object({ apiKey: z.string().min(10).max(400) }).parse(d))
+  .handler(async ({ data, context }) => {
+    await ownerOnly(context);
+    const { claudeModels } = await import("./claude-build.server");
+    const r = await claudeModels(data.apiKey);
+    return r.ok ? { ok: true, count: r.models.length, error: null as string | null } : { ok: false, count: 0, error: r.error };
+  });
+export const activateClaudeKey = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
+  .inputValidator((d: { apiKey: string }) => z.object({ apiKey: z.string().min(10).max(400) }).parse(d))
+  .handler(async ({ data, context }) => {
+    const uid = await ownerOnly(context);
+    const { saveClaudeKey } = await import("./claude-build.server");
+    return { ok: true, count: await saveClaudeKey(data.apiKey, uid) };
+  });
+export const getClaudeModels = createServerFn({ method: "GET" }).middleware([requireSupabaseAuth]).handler(async ({ context }) => {
+  await ownerOnly(context);
+  const { claudeModels, readClaudeKey, readClaudeModel } = await import("./claude-build.server");
+  const key = await readClaudeKey();
+  if (!key) return { active: false, selected: null as string | null, models: [] as import("./claude-build").ClaudeModel[], error: null as string | null };
+  const [r, selected] = await Promise.all([claudeModels(key), readClaudeModel()]);
+  return { active: true, selected, models: r.ok ? r.models : [], error: r.ok ? null : r.error };
+});
+export const selectClaudeModel = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
+  .inputValidator((d: { model: string }) => z.object({ model: z.string().min(1).max(200) }).parse(d))
+  .handler(async ({ data, context }) => {
+    const uid = await ownerOnly(context);
+    const { saveClaudeModel } = await import("./claude-build.server");
+    await saveClaudeModel(data.model, uid);
+    return { ok: true };
+  });

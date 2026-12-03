@@ -389,6 +389,8 @@ export const Route = createFileRoute("/api/public/chat")({
         const editorAuto = selection.engine === "cloudflare";
         // Owner's Ollama build switch: Build and Image build (pictures go straight to the Ollama model); never Plan.
         const ollamaBuild = !editorAuto && !planMode && request.headers.get("x-forge-build-provider") === "ollama";
+        // Owner's Claude build switch: Build and Image build go straight to the selected Claude model; never Plan, never a fallback.
+        const claudeBuild = !editorAuto && !planMode && request.headers.get("x-forge-build-provider") === "claude";
         let ollamaPick: { ok: true; ref: ModelRef; apiKey: string; baseURL: string } | null = null;
         if (editorAuto) {
           const approvalId = request.headers.get("x-forge-approval");
@@ -416,6 +418,14 @@ export const Route = createFileRoute("/api/public/chat")({
           // Skip keys already at the 9k hand-off line so a restart never lands back on a spent key.
           chain = fullPool.filter((k) => k.position >= from && k.used < 9000 && providerKeys[k.id]).map((k) => ({ provider: k.id, model: codingModel }));
           if (!chain.length) return fail(424, JSON.stringify({ error: "pool_empty", message: `No saved Cloudflare key from #${from} onward.` }), "application/json");
+        } else if (claudeBuild) {
+          const { loadClaudeBuild } = await import("@/lib/claude-build.server");
+          const cb = await loadClaudeBuild();
+          if (!cb.ok) return fail(424, JSON.stringify({ error: "claude_unavailable", message: cb.message }), "application/json");
+          (providerRegistry as any[]).push({ id: cb.providerId, label: "Claude (Build key)", envKey: "", baseURL: cb.baseURL, docs: "", models: [] });
+          (providerKeys as Record<string, string>)[cb.providerId] = cb.apiKey;
+          ollamaPick = { ok: true, ref: { provider: cb.providerId, model: cb.model }, apiKey: cb.apiKey, baseURL: cb.baseURL };
+          chain = [ollamaPick.ref];
         } else if (ollamaBuild) {
           const { loadOllamaBuild } = await import("@/lib/ollama-build.server");
           const ob = await loadOllamaBuild(userId);
@@ -485,7 +495,7 @@ export const Route = createFileRoute("/api/public/chat")({
         const { readAiGatewaySetting } = await import("@/lib/model-router.server");
         const gateway = await readAiGatewaySetting();
         let visualBrief = "";
-        if (hasImages && !planMode && needsFileChange && !ollamaBuild) {
+        if (hasImages && !planMode && needsFileChange && !ollamaBuild && !claudeBuild) {
           const selectedVision = parseModelKey(request.headers.get("x-forge-vision-model"));
           const { data: poolSettings } = await supabaseAdmin
             .from("ai_pool_settings")
@@ -593,7 +603,7 @@ export const Route = createFileRoute("/api/public/chat")({
         const browserSession = createBrowserSession();
         let browserReaderRef: Promise<import("@/lib/browser-vision.server").ReaderRef | null> | null = null;
         const browserReader = () => (browserReaderRef ??= import("@/lib/browser-vision.server").then((m) =>
-          m.resolveScreenshotReader({ provider: pick.ref.provider, model: pick.ref.model, baseURL: pick.baseURL, apiKey: pick.apiKey }, ollamaBuild)));
+          m.resolveScreenshotReader({ provider: pick.ref.provider, model: pick.ref.model, baseURL: pick.baseURL, apiKey: pick.apiKey }, ollamaBuild || claudeBuild)));
         // Long sandbox tools ping this so the step watchdog doesn't abort them.
         const alive = { ping: () => {} };
         const visualArgs = { projectId, userId, jobId: jobId ?? "", origin: new URL(request.url).origin, trace };
@@ -699,7 +709,7 @@ export const Route = createFileRoute("/api/public/chat")({
         const { listProviderModels: listPickedModels } = await import("@/lib/model-discovery.server");
         const pickedProvider = providerRegistry.find((p) => p.id === pick.ref.provider);
         // Ollama: the owner chose this model for pictures; send them as they are.
-        const visionOk = ollamaBuild ? hasImages : hasImages && pickedProvider && /^https:\/\/openrouter\.ai\/api\/v1/.test(pickedProvider.baseURL)
+        const visionOk = ollamaBuild || claudeBuild ? hasImages : hasImages && pickedProvider && /^https:\/\/openrouter\.ai\/api\/v1/.test(pickedProvider.baseURL)
           ? (await listPickedModels(pick.ref.provider, pick.apiKey, pickedProvider)).find((m) => m.id === pick.ref.model)?.vision === true
           : modelSupportsVision(pick.ref);
         if (hasImages && !planMode && !visualBrief && !visionOk) return fail(424, "The selected model does not declare image input. Choose an image-capable OpenRouter model.");

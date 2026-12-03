@@ -157,7 +157,7 @@ export function gatewayBaseURL(gateway: AiGatewaySetting, providerId: string, fa
   const base = gateway.url.replace(/\/+$/, "");
   // Custom providers and OpenRouter (incl. the Build key) always go direct —
   // never through the Cloudflare AI Gateway.
-  if (providerId.startsWith("custom-") || providerId === "build-openrouter" || /openrouter\.ai/i.test(fallback)) return fallback;
+  if (providerId.startsWith("custom-") || providerId === "build-openrouter" || providerId === "build-claude" || /openrouter\.ai/i.test(fallback)) return fallback;
   return `${base}/${providerId}`;
 }
 
