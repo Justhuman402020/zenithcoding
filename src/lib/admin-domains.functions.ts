@@ -144,7 +144,7 @@ export const checkDomainDns = createServerFn({ method: "POST" })
     const host = data.hostname.trim().toLowerCase();
     if (!hostnameRe.test(host)) throw new Error("Invalid hostname");
 
-    const appHost = process.env.FORGE_APP_HOST || "zenithcoding.lovable.app";
+    const appHost = process.env.FORGE_APP_HOST || "zenithcoding2630.lovable.app";
     const [aRoot, aWww, cnameRoot, cnameWww, txt] = await Promise.all([
       doh(host, "A").catch((): string[] => []),
       doh(`www.${host}`, "A").catch((): string[] => []),

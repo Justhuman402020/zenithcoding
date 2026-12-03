@@ -1,7 +1,7 @@
 export function getCanonicalCallbackUrl() {
   return (
     process.env.GITHUB_OAUTH_CALLBACK_URL ||
-    "https://zenithcoding.lovable.app/api/public/github/callback"
+    "https://zenithcoding2630.lovable.app/api/public/github/callback"
   );
 }
 
