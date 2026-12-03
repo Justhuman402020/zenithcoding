@@ -30,6 +30,25 @@ export async function readScreenshots(reader: ReaderRef, shots: BrowserShot[], c
   const started = Date.now();
   let status: "ok" | "failed" = "failed"; let error: string | null = null;
   try {
+    if (reader.provider === "build-openai") {
+      const { createOpenAI } = await import("@ai-sdk/openai");
+      const { generateText } = await import("ai");
+      const result = await generateText({
+        model: createOpenAI({ apiKey: reader.apiKey, baseURL: reader.baseURL }).responses(reader.model),
+        messages: [{ role: "user", content: [
+          { type: "text", text: String(parts[0]?.["text"] ?? "Inspect these screenshots for visible problems.") },
+          ...shots.flatMap((shot) => [
+            { type: "text" as const, text: shot.label },
+            { type: "image" as const, image: `data:image/jpeg;base64,${shot.b64}` },
+          ]),
+        ] }],
+        maxOutputTokens: 2000,
+        abortSignal: AbortSignal.timeout(120_000),
+      });
+      if (!result.text.trim()) { error = "empty answer"; return { ok: false, error: `The screenshot reader (${reader.model}) gave no answer.` }; }
+      status = "ok";
+      return { ok: true, text: result.text.trim().slice(0, 6000) };
+    }
     const res = await fetch(`${reader.baseURL}/chat/completions`, {
       method: "POST",
       headers: { Authorization: `Bearer ${reader.apiKey}`, "Content-Type": "application/json" },

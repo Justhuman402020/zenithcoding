@@ -119,3 +119,35 @@ export const selectClaudeModel = createServerFn({ method: "POST" }).middleware([
     await saveClaudeModel(data.model, uid);
     return { ok: true };
   });
+
+export const testOpenAIKey = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
+  .inputValidator((d: { apiKey: string }) => z.object({ apiKey: z.string().min(10).max(400) }).parse(d))
+  .handler(async ({ data, context }) => {
+    await ownerOnly(context);
+    const { openaiModels } = await import("./openai-build.server");
+    const r = await openaiModels(data.apiKey);
+    return r.ok ? { ok: true, count: r.models.length, error: null as string | null } : { ok: false, count: 0, error: r.error };
+  });
+export const activateOpenAIKey = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
+  .inputValidator((d: { apiKey: string }) => z.object({ apiKey: z.string().min(10).max(400) }).parse(d))
+  .handler(async ({ data, context }) => {
+    const uid = await ownerOnly(context);
+    const { saveOpenAIKey } = await import("./openai-build.server");
+    return { ok: true, count: await saveOpenAIKey(data.apiKey, uid) };
+  });
+export const getOpenAIModels = createServerFn({ method: "GET" }).middleware([requireSupabaseAuth]).handler(async ({ context }) => {
+  await ownerOnly(context);
+  const { openaiModels, readOpenAIKey, readOpenAIModel } = await import("./openai-build.server");
+  const key = await readOpenAIKey();
+  if (!key) return { active: false, selected: null as string | null, models: [] as import("./openai-build").OpenAIModel[], error: null as string | null };
+  const [r, selected] = await Promise.all([openaiModels(key), readOpenAIModel()]);
+  return { active: true, selected, models: r.ok ? r.models : [], error: r.ok ? null : r.error };
+});
+export const selectOpenAIModel = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
+  .inputValidator((d: { model: string }) => z.object({ model: z.string().min(1).max(200) }).parse(d))
+  .handler(async ({ data, context }) => {
+    const uid = await ownerOnly(context);
+    const { saveOpenAIModel } = await import("./openai-build.server");
+    await saveOpenAIModel(data.model, uid);
+    return { ok: true };
+  });

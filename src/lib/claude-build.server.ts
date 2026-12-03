@@ -48,8 +48,9 @@ export async function saveClaudeModel(model: string, userId: string) {
 }
 
 /** Owner-chosen Claude build. Never falls back to another engine. */
-export async function loadClaudeBuild(): Promise<{ ok: true; providerId: string; baseURL: string; apiKey: string; model: string } | { ok: false; message: string }> {
-  const [apiKey, model] = await Promise.all([readClaudeKey(), readClaudeModel()]);
+export async function loadClaudeBuild(savedModel?: string): Promise<{ ok: true; providerId: string; baseURL: string; apiKey: string; model: string } | { ok: false; message: string }> {
+  const apiKey = await readClaudeKey();
+  const model = savedModel ?? await readClaudeModel();
   if (!apiKey) return { ok: false, message: "No Claude key is active. Open Admin → AI Models → Build engine, paste your Claude key, tap Test then Activate." };
   if (!model) return { ok: false, message: "No Claude build model is selected. Open Admin → AI Models → Build engine and choose one." };
   return { ok: true, providerId: CLAUDE_BUILD_ID, baseURL: CLAUDE_BASE_URL, apiKey, model };

@@ -75,3 +75,5 @@ docker compose -f docker-compose.base44.yml ps  # should show healthy
 - App install: manifest + root install provider + home-menu control; no service workers.
 - Visual checks: ScreenshotOne Brain key only; agent browser: one warm E2B Playwright per task.
 - Side chat 'Chosen models' mode: owner-saved key+model rows (chat_chosen_models, incl. any Admin AI Models registry key) pinned per chat; a row is saved only after a passing test and routing never falls back.
+
+- Direct build providers use encrypted integration settings and native SDKs, with saved job model/provider winning on resume; new Ollama builds are rejected so chat remains independent of build selection.

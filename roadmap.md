@@ -83,3 +83,6 @@
 
 - [x] Side chat (Ollama / OpenRouter / Chosen models): read-only tools incl. Brain rules and saved key names, images to the in-charge model, plans new projects, Yes opens the build screen where Cloudflare plans before the OpenRouter build; 338 tests and typecheck pass.
 - [ ] Verify a real chat plan → Yes → Cloudflare plan → OpenRouter build in the app: needs the owner's signed-in device and live model calls.
+
+- [x] Add OpenAI build key test/activation/catalog/selection beside Claude; replace Ollama build controls and reject new Ollama builds while preserving chat and running-job snapshots; 27 targeted regression tests pass, automatic build OK.
+- [ ] Verify real OpenAI key activation/model selection → approved build: requesting-user sign-in is denied by existing owner admission; needs owner access, an OpenAI API key, and explicit approval for billed inference. No paid model calls made.
