@@ -149,7 +149,7 @@ function esmShUrl(spec: string, deps: Record<string, string>): string {
   return `${ESM_SH}/${name}@${ver}${path}`;
 }
 
-function detectSSRFramework(deps: Record<string, string>): string | null {
+export function detectSSRFramework(deps: Record<string, string>): string | null {
   if (deps["next"]) return "Next.js";
   if (deps["@remix-run/react"] || deps["@remix-run/node"]) return "Remix";
   if (deps["@tanstack/react-start"] || deps["@tanstack/start"]) return "TanStack Start";

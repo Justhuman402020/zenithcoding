@@ -9,3 +9,4 @@
 - Claude build (claude-build*.ts): key + model in platform_integration_keys service build_claude, saved only after a free /v1/models test; build screen sends x-forge-build-provider: claude and chat.ts uses Anthropic's OpenAI-compatible endpoint directly with no ping and no fallback to OpenRouter/Cloudflare.
 
 - OpenAI build mirrors Claude settings in service build_openai; use the OpenAI SDK Responses API for tools/images and skip inference pings. New builds cannot use Ollama; recovery retains the saved engine/model.
+- Imported projects ask about keys once (projects.key_intake, src/lib/import-intake.ts); missing keys never block a build, and SSR imports get a Cloudflare-planned Vite rebuild offer instead of auto-fix loops.

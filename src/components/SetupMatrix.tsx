@@ -35,7 +35,7 @@ export function SetupMatrix({
 
   const saved = new Set(envQ.data?.saved ?? []);
   const missing = detected.filter((d) => !saved.has(d.key));
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useState(false);
   const [values, setValues] = useState<Record<string, string>>({});
   const [saving, setSaving] = useState(false);
   const [branchMode, setBranchMode] = useState<"existing" | "new">("new");

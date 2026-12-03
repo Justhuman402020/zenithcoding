@@ -7,6 +7,9 @@ import { ScrolltideTemplates } from "@/components/ScrolltideTemplates";
 import { isScrolltideLookup } from "@/lib/runtime-mcp/scrolltide-policy";
 import { editorRequestChoice, type EditorBuildMode } from "@/lib/image-delivery";
 import { handoffPlanPrompt } from "@/lib/chat-handoff";
+import { keyQuestion, isSSRBuildError, rebuildPrompt, ssrFrameworkFromPackage, type KeyIntake } from "@/lib/import-intake";
+import { detectSSRFramework } from "@/lib/browser-build";
+import { scanEnvKeys } from "@/lib/env-scanner";
 import { NeuronsBar } from "@/components/CloudflarePoolPanel";
 import { NeuronLog } from "@/components/NeuronLog";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
@@ -425,6 +428,8 @@ function ProjectEditor() {
   const [chatReady, setChatReady] = useState(false);
   const [pendingSecret, setPendingSecret] = useState<SecretIntent | null>(null);
   const [savedSecretKeys, setSavedSecretKeys] = useState<string[]>([]);
+  const [keyIntake, setKeyIntake] = useState<{ loaded: boolean; answer: KeyIntake; keys: string[] | null; form: boolean }>({ loaded: false, answer: null, keys: null, form: false });
+  const [rebuildDismissed, setRebuildDismissed] = useState(false);
   const [nextBuildPrompts, setNextBuildPrompts] = useState<string[]>([]);
   const stickToBottomRef = useRef(true);
   const [showJumpDown, setShowJumpDown] = useState(false);
@@ -576,7 +581,7 @@ function ProjectEditor() {
   useEffect(() => {
     (async () => {
       const [{ data: proj }, { data: fileData }, { data: msgs }, { data: sess }] = await Promise.all([
-        supabase.from("projects").select("name,published,slug,cloudflare_pages_url").eq("id", projectId).maybeSingle(),
+        supabase.from("projects").select("name,published,slug,cloudflare_pages_url,key_intake,key_intake_keys").eq("id", projectId).maybeSingle(),
         supabase.from("files").select("id,path,content").eq("project_id", projectId).or("kind.is.null,kind.neq.build").order("path"),
         supabase.from("chat_messages").select("id,role,content,created_at").eq("project_id", projectId).order("created_at"),
         supabase.auth.getSession(),
@@ -587,6 +592,7 @@ function ProjectEditor() {
         return;
       }
       setProjectName(proj.name);
+      setKeyIntake({ loaded: true, answer: ((proj as any).key_intake ?? null) as KeyIntake, keys: (proj as any).key_intake_keys ?? null, form: false });
       setPublished(!!(proj as any).published);
       setCfPagesUrl((proj as any).cloudflare_pages_url ?? null);
       const existingSlug = (proj as any).slug ?? "";
@@ -1183,6 +1189,7 @@ function ProjectEditor() {
     }
     zipWasBusyRef.current = isBusy;
     if (isBusy || autoBuild.status === "building" || files.length === 0) return;
+    if (autoBuild.status === "error" && isSSRBuildError(autoBuild.error)) return; // offered as a rebuild card instead
     const hasError = autoBuild.status === "error" || !!previewError;
     const delay = Math.max(check.settleUntil - Date.now(), hasError ? 1500 : ZIP_QUIET_MS);
     const timer = window.setTimeout(() => {
@@ -2354,6 +2361,52 @@ function ProjectEditor() {
                 />
 
               ) : null}
+              {(() => {
+                if (!keyIntake.loaded || isStreaming || files.length === 0) return null;
+                const detected = scanEnvKeys(files).map((d) => d.key);
+                const q = keyQuestion(detected, savedSecretKeys, keyIntake.answer, keyIntake.keys);
+                const record = async (answer: "provided" | "skipped") => {
+                  setKeyIntake((k) => ({ ...k, answer, keys: detected, form: false }));
+                  await supabase.from("projects").update({ key_intake: answer, key_intake_keys: detected } as any).eq("id", projectId);
+                };
+                if (!q) return null;
+                if (keyIntake.form) return (
+                  <div className="rounded-lg border border-border bg-card/60 p-3 space-y-2">
+                    <p className="text-xs font-medium">Paste the keys you have. Leave any empty to skip it.</p>
+                    {q.missing.map((key) => (
+                      <SecretRequestCard key={key} projectId={projectId} secretKey={key} initialValue=""
+                        onSaved={(k) => { setSavedSecretKeys((prev) => prev.includes(k.toUpperCase()) ? prev : [...prev, k.toUpperCase()]); void refreshSavedSecrets(); }} />
+                    ))}
+                    <Button type="button" size="sm" className="w-full" onClick={() => { void record("provided"); toast.success("Keys saved. Any you left empty are skipped."); }}>Done</Button>
+                  </div>
+                );
+                return (
+                  <div className="rounded-lg border border-border bg-card/60 p-3 space-y-2">
+                    <p className="text-xs">{q.text}</p>
+                    <div className="flex gap-2">
+                      <Button type="button" size="sm" className="flex-1" onClick={() => setKeyIntake((k) => ({ ...k, form: true }))}>Yes</Button>
+                      <Button type="button" size="sm" variant="outline" className="flex-1" onClick={() => { void record("skipped"); toast("Keys skipped. You can add them later in Setup."); }}>No</Button>
+                    </div>
+                  </div>
+                );
+              })()}
+              {autoBuild.status === "error" && isSSRBuildError(autoBuild.error) && !rebuildDismissed && !isBusy ? (() => {
+                const fw = ssrFrameworkFromPackage(files.find((f) => f.path.replace(/^\//, "") === "package.json")?.content, detectSSRFramework) ?? "This framework";
+                return (
+                  <div className="rounded-lg border border-border bg-card/60 p-3 space-y-2">
+                    <p className="text-xs">{fw} can't run in the preview. Rebuild as a preview-ready site? Cloudflare plans it first, then you approve the build.</p>
+                    <div className="flex gap-2">
+                      <Button type="button" size="sm" className="flex-1" onClick={async () => {
+                        setRebuildDismissed(true);
+                        setMode("plan"); modeRef.current = "plan";
+                        try { await deliverMessage(rebuildPrompt(fw), [], "plan"); }
+                        catch (e) { toast.error(e instanceof Error ? e.message : "Could not start planning"); }
+                      }}>Yes</Button>
+                      <Button type="button" size="sm" variant="outline" className="flex-1" onClick={() => setRebuildDismissed(true)}>No</Button>
+                    </div>
+                  </div>
+                );
+              })() : null}
               {previewError && !isBusy ? (
                 <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 space-y-2">
                   <p className="text-xs font-medium text-destructive">
