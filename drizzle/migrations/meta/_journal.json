@@ -267,6 +267,20 @@
       "when": 1796308397563,
       "tag": "0037_project_key_intake",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1796852926546,
+      "tag": "0038_agent_intelligence",
+      "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1796853271302,
+      "tag": "0039_agent_intel_rls_perf",
+      "breakpoints": true
     }
   ]
 }

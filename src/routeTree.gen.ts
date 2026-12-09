@@ -32,6 +32,7 @@ import { Route as AuthenticatedAdminBrainRouteImport } from './routes/_authentic
 import { Route as AuthenticatedAdminCloudflareProjectsRouteImport } from './routes/_authenticated/admin.cloudflare-projects'
 import { Route as AuthenticatedAdminDomainsRouteImport } from './routes/_authenticated/admin.domains'
 import { Route as AuthenticatedAdminIntegrationsRouteImport } from './routes/_authenticated/admin.integrations'
+import { Route as AuthenticatedAdminIntelligenceRouteImport } from './routes/_authenticated/admin.intelligence'
 import { Route as AuthenticatedAdminModelsRouteImport } from './routes/_authenticated/admin.models'
 import { Route as AuthenticatedAdminSettingsRouteImport } from './routes/_authenticated/admin.settings'
 import { Route as AuthenticatedAdminUsersRouteImport } from './routes/_authenticated/admin.users'
@@ -174,6 +175,12 @@ const AuthenticatedAdminIntegrationsRoute =
   AuthenticatedAdminIntegrationsRouteImport.update({
     id: '/admin/integrations',
     path: '/admin/integrations',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
+const AuthenticatedAdminIntelligenceRoute =
+  AuthenticatedAdminIntelligenceRouteImport.update({
+    id: '/admin/intelligence',
+    path: '/admin/intelligence',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
 const AuthenticatedAdminModelsRoute =
@@ -322,6 +329,7 @@ export interface FileRoutesByFullPath {
   '/admin/cloudflare-projects': typeof AuthenticatedAdminCloudflareProjectsRoute
   '/admin/domains': typeof AuthenticatedAdminDomainsRoute
   '/admin/integrations': typeof AuthenticatedAdminIntegrationsRoute
+  '/admin/intelligence': typeof AuthenticatedAdminIntelligenceRoute
   '/admin/models': typeof AuthenticatedAdminModelsRoute
   '/admin/settings': typeof AuthenticatedAdminSettingsRoute
   '/admin/users': typeof AuthenticatedAdminUsersRoute
@@ -369,6 +377,7 @@ export interface FileRoutesByTo {
   '/admin/cloudflare-projects': typeof AuthenticatedAdminCloudflareProjectsRoute
   '/admin/domains': typeof AuthenticatedAdminDomainsRoute
   '/admin/integrations': typeof AuthenticatedAdminIntegrationsRoute
+  '/admin/intelligence': typeof AuthenticatedAdminIntelligenceRoute
   '/admin/models': typeof AuthenticatedAdminModelsRoute
   '/admin/settings': typeof AuthenticatedAdminSettingsRoute
   '/admin/users': typeof AuthenticatedAdminUsersRoute
@@ -418,6 +427,7 @@ export interface FileRoutesById {
   '/_authenticated/admin/cloudflare-projects': typeof AuthenticatedAdminCloudflareProjectsRoute
   '/_authenticated/admin/domains': typeof AuthenticatedAdminDomainsRoute
   '/_authenticated/admin/integrations': typeof AuthenticatedAdminIntegrationsRoute
+  '/_authenticated/admin/intelligence': typeof AuthenticatedAdminIntelligenceRoute
   '/_authenticated/admin/models': typeof AuthenticatedAdminModelsRoute
   '/_authenticated/admin/settings': typeof AuthenticatedAdminSettingsRoute
   '/_authenticated/admin/users': typeof AuthenticatedAdminUsersRoute
@@ -467,6 +477,7 @@ export interface FileRouteTypes {
     | '/admin/cloudflare-projects'
     | '/admin/domains'
     | '/admin/integrations'
+    | '/admin/intelligence'
     | '/admin/models'
     | '/admin/settings'
     | '/admin/users'
@@ -514,6 +525,7 @@ export interface FileRouteTypes {
     | '/admin/cloudflare-projects'
     | '/admin/domains'
     | '/admin/integrations'
+    | '/admin/intelligence'
     | '/admin/models'
     | '/admin/settings'
     | '/admin/users'
@@ -562,6 +574,7 @@ export interface FileRouteTypes {
     | '/_authenticated/admin/cloudflare-projects'
     | '/_authenticated/admin/domains'
     | '/_authenticated/admin/integrations'
+    | '/_authenticated/admin/intelligence'
     | '/_authenticated/admin/models'
     | '/_authenticated/admin/settings'
     | '/_authenticated/admin/users'
@@ -783,6 +796,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedAdminIntegrationsRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/admin/intelligence': {
+      id: '/_authenticated/admin/intelligence'
+      path: '/admin/intelligence'
+      fullPath: '/admin/intelligence'
+      preLoaderRoute: typeof AuthenticatedAdminIntelligenceRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/admin/models': {
       id: '/_authenticated/admin/models'
       path: '/admin/models'
@@ -970,6 +990,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedAdminCloudflareProjectsRoute: typeof AuthenticatedAdminCloudflareProjectsRoute
   AuthenticatedAdminDomainsRoute: typeof AuthenticatedAdminDomainsRoute
   AuthenticatedAdminIntegrationsRoute: typeof AuthenticatedAdminIntegrationsRoute
+  AuthenticatedAdminIntelligenceRoute: typeof AuthenticatedAdminIntelligenceRoute
   AuthenticatedAdminModelsRoute: typeof AuthenticatedAdminModelsRoute
   AuthenticatedAdminSettingsRoute: typeof AuthenticatedAdminSettingsRoute
   AuthenticatedAdminUsersRoute: typeof AuthenticatedAdminUsersRoute
@@ -990,6 +1011,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
     AuthenticatedAdminCloudflareProjectsRoute,
   AuthenticatedAdminDomainsRoute: AuthenticatedAdminDomainsRoute,
   AuthenticatedAdminIntegrationsRoute: AuthenticatedAdminIntegrationsRoute,
+  AuthenticatedAdminIntelligenceRoute: AuthenticatedAdminIntelligenceRoute,
   AuthenticatedAdminModelsRoute: AuthenticatedAdminModelsRoute,
   AuthenticatedAdminSettingsRoute: AuthenticatedAdminSettingsRoute,
   AuthenticatedAdminUsersRoute: AuthenticatedAdminUsersRoute,

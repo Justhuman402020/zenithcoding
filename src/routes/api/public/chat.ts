@@ -543,6 +543,17 @@ export const Route = createFileRoute("/api/public/chat")({
         const pick = ollamaPick ?? await trace.time("model.pick", () =>
           pickAvailableModel(chain, providerKeys, providerRegistry, gateway),
         );
+        if (pick.ok) {
+          // Spending protection: project/provider limits (off unless set in Admin → Agent intelligence).
+          const { loadIntelSettings, recordedSpend } = await import("@/lib/intel-settings.server");
+          const intel = await loadIntelSettings(userId);
+          if (intel.limits.maxProjectUsd != null || intel.limits.maxProviderUsd != null) {
+            const { spendBlocked } = await import("@/lib/spend-guard");
+            const spent = await recordedSpend(userId, projectId, pick.ref.provider);
+            const blocked = spendBlocked(intel.limits, { task: 0, project: spent.project, provider: spent.provider }, 0);
+            if (blocked) return fail(402, `${blocked} Raise or clear the limit in Admin → Agent intelligence to continue.`);
+          }
+        }
         if (!pick.ok) {
           trace.log("model.unavailable", { status: "error", message: pick.error });
           // With Auto off there is no fallback by design — say plainly that the
@@ -636,6 +647,9 @@ export const Route = createFileRoute("/api/public/chat")({
           const before = await inspectRequiredPreview("before");
           requiredVisualContext = `\n\n## Required preview screenshot evidence\nStatus: ${before.status}\n${before.report}\nThis preview repair requires real screenshots before and after edits. Use the captured evidence to repair the existing source. If unverified, report the exact blocker; never claim live capture is absent without a failed check, or claim a visual pass. After edits the runner will capture again and return visible problems for repair. Do not publish.`;
         }
+        const { createIntelTools } = await import("@/lib/intel-tools.server");
+        const { loadIntelSettings } = await import("@/lib/intel-settings.server");
+        const intelTools = createIntelTools({ projectId, userId, store, trace, settings: await loadIntelSettings(userId), keepAlive: () => alive.ping() });
         const allTools = {
           ...createProjectFileTools(store, trace),
           check_build: tool({
@@ -654,6 +668,7 @@ export const Route = createFileRoute("/api/public/chat")({
               return { ok: true, report: `${formatBuildIssues(r)}\n${t.note}` };
             },
           }),
+          ...intelTools.tools,
           ...createAgentTools({
             projectId, origin: visualArgs.origin, trace, keepAlive: () => alive.ping(),
             browser: { session: browserSession, userId, jobId, goal: lastUserText.slice(0, 300), reader: browserReader },
@@ -1007,6 +1022,7 @@ export const Route = createFileRoute("/api/public/chat")({
 
             const callStarted = Date.now();
             let firstTokenAt: number | null = null;
+            const streamStartedAt = Date.now();
             const result = streamText({
               model,
               system: systemPrompt,
@@ -1101,10 +1117,11 @@ export const Route = createFileRoute("/api/public/chat")({
                 : /aliyuncs\.com|dashscope/i.test(current.baseURL)
                   ? 2_048
                   : maxOutputTokensFor(current.ref),
-              onFinish: async ({ finishReason, usage }) => {
+              onFinish: async ({ finishReason, usage, providerMetadata }) => {
                 finished = true;
                 finalReason = finishReason;
-                trace.log("stream.finish", { detail: { finishReason, inputTokens: usage?.inputTokens ?? null, outputTokens: usage?.outputTokens ?? null } });
+                const orCost = (providerMetadata as any)?.openrouter?.usage?.cost;
+                trace.log("stream.finish", { durationMs: Date.now() - streamStartedAt, detail: { finishReason, inputTokens: usage?.inputTokens ?? null, outputTokens: usage?.outputTokens ?? null, provider: pick.ref.provider, model: pick.ref.model, section: planMode ? "plan" : needsFileChange ? "build" : "chat", ...(typeof orCost === "number" ? { costUsd: orCost, costSource: "provider" } : {}) } });
               },
               onError: ({ error }) => {
                 failure = errText(error) || "Stream failed";
@@ -1478,6 +1495,7 @@ export const Route = createFileRoute("/api/public/chat")({
           }
           if (writer) writer.write({ type: "finish" });
           void browserSession.close();
+          void intelTools.close();
           await trace.flush();
         };
 

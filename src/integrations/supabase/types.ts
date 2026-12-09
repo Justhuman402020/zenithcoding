@@ -76,6 +76,116 @@ export type Database = {
         }
         Relationships: []
       }
+      agent_intel_settings: {
+        Row: {
+          capture_content: boolean
+          langfuse_enabled: boolean
+          max_duration_minutes: number | null
+          max_project_usd: number | null
+          max_provider_usd: number | null
+          max_repair_rounds: number | null
+          max_task_usd: number | null
+          morph_enabled: boolean
+          morph_model: string
+          no_progress_pause_minutes: number
+          serena_enabled: boolean
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          capture_content?: boolean
+          langfuse_enabled?: boolean
+          max_duration_minutes?: number | null
+          max_project_usd?: number | null
+          max_provider_usd?: number | null
+          max_repair_rounds?: number | null
+          max_task_usd?: number | null
+          morph_enabled?: boolean
+          morph_model?: string
+          no_progress_pause_minutes?: number
+          serena_enabled?: boolean
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          capture_content?: boolean
+          langfuse_enabled?: boolean
+          max_duration_minutes?: number | null
+          max_project_usd?: number | null
+          max_provider_usd?: number | null
+          max_repair_rounds?: number | null
+          max_task_usd?: number | null
+          morph_enabled?: boolean
+          morph_model?: string
+          no_progress_pause_minutes?: number
+          serena_enabled?: boolean
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      agent_telemetry_events: {
+        Row: {
+          cost_source: string | null
+          cost_usd: number | null
+          created_at: string
+          duration_ms: number | null
+          error: string | null
+          id: string
+          input_tokens: number | null
+          kind: string
+          model: string | null
+          output_tokens: number | null
+          project_id: string | null
+          provider: string | null
+          status: string
+          tool: string | null
+          trace_id: string | null
+          user_id: string
+          workflow: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          cost_source?: string | null
+          cost_usd?: number | null
+          created_at?: string
+          duration_ms?: number | null
+          error?: string | null
+          id?: string
+          input_tokens?: number | null
+          kind: string
+          model?: string | null
+          output_tokens?: number | null
+          project_id?: string | null
+          provider?: string | null
+          status?: string
+          tool?: string | null
+          trace_id?: string | null
+          user_id: string
+          workflow?: string | null
+        }
+        Update: {
+          cost_source?: string | null
+          cost_usd?: number | null
+          created_at?: string
+          duration_ms?: number | null
+          error?: string | null
+          id?: string
+          input_tokens?: number | null
+          kind?: string
+          model?: string | null
+          output_tokens?: number | null
+          project_id?: string | null
+          provider?: string | null
+          status?: string
+          tool?: string | null
+          trace_id?: string | null
+          user_id?: string
+          workflow?: string | null
+        }
+        Relationships: []
+      }
       ai_gateway_settings: {
         Row: {
           enabled: boolean

@@ -32,6 +32,8 @@ import { runBrowserCheck } from "@/lib/browser-check.functions";
 import { startVisualCheck } from "@/lib/visual-check.functions";
 import { nextFixRound, issueCount } from "@/lib/browser-check-policy";
 import { zipCheckDecision, zipFixPrompt, ZIP_QUIET_MS, ZIP_SETTLE_MS } from "@/lib/zip-check";
+import { repairGate, startRepairProgress, DEFAULT_LIMITS, type RepairProgress } from "@/lib/spend-guard";
+import { getIntelSettings, recordRepairEvent } from "@/lib/agent-intel.functions";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Label } from "@/components/ui/label";
@@ -1160,6 +1162,17 @@ function ProjectEditor() {
   // ---- Import check: GitHub and ZIP both repair until the preview is clean.
   // There is deliberately no round cap; the visible Stop control ends the loop.
   const zipCheckRef = useRef<{ rounds: number; settleUntil: number } | null>(null);
+  // Spending protection: pause after the configured minutes without progress (owner default 5).
+  const repairProgressRef = useRef<RepairProgress | null>(null);
+  const repairSessionRef = useRef<string>("");
+  const [zipPaused, setZipPaused] = useState<string | null>(null);
+  const loadIntel = useServerFn(getIntelSettings);
+  const logRepair = useServerFn(recordRepairEvent);
+  const intelQuery = useQuery({ queryKey: ["intel-settings"], queryFn: () => loadIntel(), staleTime: 60_000 });
+  const reportRepair = (event: "round" | "live" | "paused" | "stopped" | "continued", detail?: string) => {
+    if (!repairSessionRef.current) repairSessionRef.current = crypto.randomUUID();
+    void logRepair({ data: { projectId, session: repairSessionRef.current, event, ...(detail ? { detail: detail.slice(0, 400) } : {}) } }).catch(() => {});
+  };
   const [zipCheckSeq, setZipCheckSeq] = useState(0);
   const [zipCheckActive, setZipCheckActive] = useState(false);
   const [zipCheckMessage, setZipCheckMessage] = useState("Watching the imported preview…");
@@ -1176,6 +1189,8 @@ function ProjectEditor() {
     const existing = zipCheckRef.current;
     const actualRounds = existing?.rounds ?? rounds;
     zipCheckRef.current = { rounds: actualRounds, settleUntil: Date.now() + 1500 };
+    if (!existing) { repairProgressRef.current = startRepairProgress(Date.now()); if (actualRounds === 0) repairSessionRef.current = crypto.randomUUID(); }
+    setZipPaused(null);
     zipWasBusyRef.current = false;
     saveZipCheck(actualRounds);
     setImportSession(true);
@@ -1229,6 +1244,7 @@ function ProjectEditor() {
         saveZipCheck(null);
         setZipCheckActive(false);
         setZipCheckMessage("Preview is live · no errors found");
+        reportRepair("live");
         setZipCheckLog((previous) => previous.map((item) => ({ ...item, state: "done" })));
         setTab("preview");
         toast.success(current.rounds ? `Import preview is live — no errors after ${current.rounds} repair round${current.rounds === 1 ? "" : "s"}` : "Import preview is live — no errors found", { id: "zip-check" });
@@ -1242,8 +1258,21 @@ function ProjectEditor() {
         toast.error(decision.reason, { id: "zip-check", duration: 15000 });
         return;
       }
+      const gate = repairGate(repairProgressRef.current ?? startRepairProgress(Date.now()), decision.report, Date.now(), intelQuery.data?.limits ?? DEFAULT_LIMITS);
+      repairProgressRef.current = gate.progress;
+      if (gate.action === "pause") {
+        zipCheckRef.current = null;
+        saveZipCheck(null);
+        setZipCheckActive(false);
+        setZipPaused(gate.reason);
+        setZipCheckMessage(`${gate.reason} No new model calls will be made until you tap Continue.`);
+        reportRepair("paused", gate.reason);
+        toast.warning(gate.reason, { id: "zip-check", duration: 15000 });
+        return;
+      }
       current.rounds = decision.round;
       saveZipCheck(decision.round);
+      reportRepair("round", decision.report);
       setPreviewError(null);
       const convertingSSR = isSSRBuildError(buildError);
       const framework = convertingSSR
@@ -1316,7 +1345,9 @@ function ProjectEditor() {
     zipCheckRef.current = null;
     saveZipCheck(null);
     setZipCheckActive(false);
-    setZipCheckMessage("Stopped by you");
+    setZipCheckMessage("Stopped by you · requests already sent may still be charged by the provider");
+    setZipPaused(null);
+    if (repairSessionRef.current) reportRepair("stopped");
     setZipCheckLog((previous) => previous.map((item) => item.state === "working" || item.state === "checking" ? { ...item, state: "stopped" } : item));
     setRemoteWorking(null);
     toast.success("Stopped", { id: "zip-check" });
@@ -2353,12 +2384,13 @@ function ProjectEditor() {
                   </div>
                 );
               })}
-              {(zipCheckActive || (importSession && zipCheckLog.length > 0)) && (
+              {(zipCheckActive || zipPaused || (importSession && zipCheckLog.length > 0)) && (
                 <div className="rounded-lg border border-border bg-card p-3" aria-label="Import preview repair">
                   <div className="flex items-center gap-2">
                     {zipCheckActive ? <Loader2 className="h-4 w-4 shrink-0 animate-spin text-primary" /> : <CheckCircle2 className="h-4 w-4 shrink-0 text-primary" />}
                     <span className="min-w-0 flex-1 text-sm font-medium">Import preview repair</span>
                     {zipCheckActive && <Button type="button" size="sm" variant="outline" onClick={handleStop} aria-label="Stop import repairs"><Square className="h-3.5 w-3.5" /> Stop</Button>}
+                    {!zipCheckActive && zipPaused && <Button type="button" size="sm" onClick={() => { reportRepair("continued"); startZipCheck(zipCheckLog.length); }} aria-label="Continue import repairs">Continue</Button>}
                   </div>
                   <p className="mt-1.5 text-xs text-muted-foreground">{zipCheckMessage}</p>
                   {zipCheckLog.length > 0 && (

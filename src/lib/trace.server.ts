@@ -74,7 +74,31 @@ export function createTrace(params: {
       const { error } = await supabaseAdmin.from("chat_traces").insert(batch as never);
       if (error) console.error(`[trace ${traceId}] persist failed`, error.message);
     });
+    forwardTelemetry(batch);
     await inFlight;
+  }
+
+  // Model and tool phases also become agent telemetry (local + Langfuse), asynchronously.
+  let langfuseOn: Promise<boolean> | null = null;
+  function forwardTelemetry(batch: TraceRow[]) {
+    const picked = batch.filter((r) => r.phase === "stream.finish" || r.phase.startsWith("tool.") || r.phase === "model.fallback");
+    if (!picked.length) return;
+    void (async () => {
+      const { recordTelemetry } = await import("./telemetry.server");
+      const { loadIntelSettings } = await import("./intel-settings.server");
+      langfuseOn ??= loadIntelSettings(params.userId).then((s) => s.langfuseEnabled);
+      const n = (v: unknown) => (typeof v === "number" ? v : null);
+      const str = (v: unknown) => (typeof v === "string" ? v : null);
+      await recordTelemetry(picked.map((r) => ({
+        userId: params.userId, projectId: params.projectId, traceId,
+        kind: r.phase === "stream.finish" ? "model" as const : r.phase === "model.fallback" ? "fallback" as const : "tool" as const,
+        workflow: str(r.detail["section"]), provider: str(r.detail["provider"]), model: str(r.detail["model"]),
+        tool: r.phase.startsWith("tool.") ? r.phase.slice(5) : null, status: r.status, durationMs: r.duration_ms,
+        inputTokens: n(r.detail["inputTokens"]), outputTokens: n(r.detail["outputTokens"]),
+        costUsd: n(r.detail["costUsd"]), costSource: (str(r.detail["costSource"]) as "provider" | "estimated" | null),
+        error: r.status === "error" ? r.message : null, detail: r.detail,
+      })), { langfuse: await langfuseOn });
+    })().catch(() => {});
   }
 
   function log(phase: string, options: TraceLogOptions = {}) {
