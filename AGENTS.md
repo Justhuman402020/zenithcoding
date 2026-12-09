@@ -73,6 +73,7 @@ docker compose -f docker-compose.base44.yml ps  # should show healthy
 - Necessary visual checks use persisted task-scoped eligibility independent of edit approval, save actual capture/inspection phases and private thumbnails, and feed post-edit problems to bounded repairs; inspection never grants edit/publish permission or changes the reader model.
 - Site AI alone uses atomic shared reservations, database-leased attempts and wake-on-enqueue recovery with four safe retries then ordered handoff; ledger settlement is single-path and ambiguous inference is never blindly replayed, preserving workspace engine rules.
 - App install: manifest + root install provider + home-menu control; no service workers.
+- App icons use CDN asset pointers shared by root head links and the static manifest; keep a resized local favicon plus an ICO fallback for browsers that ignore head links.
 - Visual checks: ScreenshotOne Brain key only; agent browser: one warm E2B Playwright per task.
 - Side chat 'Chosen models' mode: owner-saved key+model rows (chat_chosen_models, incl. any Admin AI Models registry key) pinned per chat; a row is saved only after a passing test and routing never falls back.
 

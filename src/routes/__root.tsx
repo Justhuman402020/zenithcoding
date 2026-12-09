@@ -19,6 +19,9 @@ import { ThemeBoot } from "@/components/ThemePicker";
 import { AppInstallProvider } from "@/components/AppInstall";
 import { Button } from "@/components/ui/button";
 import { authIdentityChanged, isWorkspaceAccessDenied } from "@/lib/session-policy";
+import wizardIcon192 from "@/assets/wizard-icon-192.png.asset.json";
+import wizardIcon512 from "@/assets/wizard-icon-512.png.asset.json";
+import wizardAppleIcon from "@/assets/wizard-apple-touch-icon.png.asset.json";
 
 function NotFoundComponent() {
   return (
@@ -109,11 +112,11 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         rel: "stylesheet",
         href: "https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Work+Sans:wght@300;400;500;600;700&family=Inter+Tight:wght@400;500;600;700&display=swap",
       },
-      { rel: "manifest", href: "/manifest.webmanifest" },
-      { rel: "icon", type: "image/png", sizes: "192x192", href: "/icon-192.png" },
-      { rel: "icon", type: "image/png", href: "/favicon.png" },
-      { rel: "icon", type: "image/png", sizes: "512x512", href: "/icon-512.png" },
-      { rel: "apple-touch-icon", sizes: "180x180", href: "/apple-touch-icon.png" },
+      { rel: "manifest", href: "/manifest.webmanifest?v=wizard" },
+      { rel: "icon", type: "image/png", sizes: "192x192", href: wizardIcon192.url },
+      { rel: "icon", type: "image/png", sizes: "64x64", href: "/wizard-favicon.png" },
+      { rel: "icon", type: "image/png", sizes: "512x512", href: wizardIcon512.url },
+      { rel: "apple-touch-icon", sizes: "180x180", href: wizardAppleIcon.url },
     ],
   }),
   shellComponent: RootShell,
