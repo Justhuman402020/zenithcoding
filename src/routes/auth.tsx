@@ -10,7 +10,7 @@ import { isOwner, OWNER_EMAIL } from "@/lib/owner-policy";
 
 export const Route = createFileRoute("/auth")({
   ssr: false,
-  head: () => ({ meta: [{ title: "Sign in — Code Haven" }, { name: "description", content: "Sign in to plan, build, preview, and publish websites with Code Haven." }, { property: "og:title", content: "Sign in — Code Haven" }, { property: "og:description", content: "Your AI coding workspace for planning, building, and publishing websites." }, { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" }] }),
+  head: () => ({ meta: [{ title: "Sign in — Wizard" }, { name: "description", content: "Sign in to plan, build, preview, and publish websites with Wizard." }, { property: "og:title", content: "Sign in — Wizard" }, { property: "og:description", content: "Your AI coding workspace for planning, building, and publishing websites." }, { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" }] }),
   component: AuthPage,
 });
 
@@ -50,14 +50,14 @@ function AuthPage() {
       <aside className="hidden md:flex relative flex-col justify-between p-10 lg:p-14 border-r border-border/60">
         <div className="flex items-center gap-3">
           <ForgeMark className="h-10 w-10" glow />
-          <span className="font-display text-2xl text-gold">Code Haven</span>
+          <span className="font-display text-2xl text-gold">Wizard</span>
         </div>
         <div className="space-y-6 max-w-md">
           <h1 className="font-display text-5xl lg:text-6xl leading-[1.02]">
             A private <em className="text-gold not-italic">atelier</em> for building&nbsp;web.
           </h1>
           <p className="text-base text-muted-foreground leading-relaxed">
-            Code Haven is your AI coding workspace. Plan a site, build from chat or images, preview every change, and publish to your own domain.
+            Wizard is your AI coding workspace. Plan a site, build from chat or images, preview every change, and publish to your own domain.
           </p>
           <ul className="space-y-2 text-sm text-muted-foreground">
             <li className="flex items-center gap-2"><span className="h-1 w-1 rounded-full bg-primary" /> Build sites by conversation</li>
@@ -76,7 +76,7 @@ function AuthPage() {
           {/* Mobile brand header */}
           <div className="md:hidden flex items-center gap-3 justify-center mb-10">
             <ForgeMark className="h-9 w-9" glow />
-            <span className="font-display text-2xl text-gold">Code Haven</span>
+            <span className="font-display text-2xl text-gold">Wizard</span>
           </div>
 
           <div className="rounded-2xl border hairline-gold bg-card/70 backdrop-blur-sm p-7 shadow-candlelight">

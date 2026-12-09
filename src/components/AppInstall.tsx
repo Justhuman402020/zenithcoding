@@ -65,13 +65,13 @@ export function AppInstallMenuItem() {
     <Button variant="ghost" className="w-full justify-start gap-2 px-3 text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground" disabled={busy || installed}
       onClick={async () => { if (!await install()) setHelpOpen(true); }}>
       {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : installed ? <Check className="h-4 w-4" /> : <Download className="h-4 w-4" />}
-      {installed ? "App installed" : busy ? "Installing…" : "Install Code Haven"}
+      {installed ? "App installed" : busy ? "Installing…" : "Install Wizard"}
     </Button>
     <Dialog open={helpOpen} onOpenChange={setHelpOpen}>
       <DialogContent className="max-w-[calc(100%-2rem)] sm:max-w-md rounded-lg">
         <DialogHeader>
-          <DialogTitle>Install Code Haven</DialogTitle>
-          <DialogDescription>Open your published Code Haven website directly in Chrome or Edge, outside the preview.</DialogDescription>
+          <DialogTitle>Install Wizard</DialogTitle>
+          <DialogDescription>Open your published Wizard website directly in Chrome or Edge, outside the preview.</DialogDescription>
         </DialogHeader>
         <div className="space-y-4 text-sm text-foreground">
           <div className="flex items-start gap-3"><Smartphone className="h-5 w-5 shrink-0 text-muted-foreground" /><div><p className="font-medium">Android</p><p className="mt-1 text-muted-foreground">In Chrome, tap ⋮ → Add to Home screen → Install. Some browsers show “Install app” directly.</p></div></div>
