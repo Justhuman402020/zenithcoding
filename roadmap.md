@@ -1,5 +1,8 @@
 # Roadmap
 
+- [x] Complete GitHub/ZIP file copying, named failure reports, nonblocking key intake, automatic SSR conversion, selected-OpenRouter unlimited preview repairs with Stop, and paginated whole-project reads. Automatic build OK; no live model calls or app tests run for this request.
+- [ ] Verify a real GitHub/ZIP import through a clean preview on the owner's signed-in device; requires the owner's session and explicit approval for live model repairs. No live verification attempted in this request.
+
 - [x] Add Admin Brain Microlink screenshot keys with automatic quota handoff; remove Cloudflare screenshot calls, preserve OpenRouter reading/builds; pricing verified, 20 tests passed and automatic build OK.
 - [ ] Verify real Admin screenshot-key save/reload and paid Microlink capture: minted requesting-user session is denied by existing owner admission; requires owner sign-in and a real Microlink key. No paid calls made.
 

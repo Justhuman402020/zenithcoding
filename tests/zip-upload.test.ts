@@ -30,7 +30,7 @@ describe("ZIP check", () => {
   it("fixes a found error immediately", () => {
     expect(zipCheckDecision({ buildError: "bad import", roundsUsed: 0 })).toMatchObject({ action: "fix", round: 1 });
   });
-  it("stops after 3 automatic fixes", () => {
-    expect(zipCheckDecision({ previewError: "boom", roundsUsed: 3 }).action).toBe("stop");
+  it("keeps repairing after 3 rounds until the owner taps Stop", () => {
+    expect(zipCheckDecision({ previewError: "boom", roundsUsed: 3 })).toMatchObject({ action: "fix", round: 4 });
   });
 });

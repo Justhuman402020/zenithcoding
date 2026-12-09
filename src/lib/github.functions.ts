@@ -2,8 +2,9 @@ import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { getRequest } from "@tanstack/react-start/server";
 import { currentOrigin, encodeReturnOrigin, getCanonicalCallbackUrl } from "@/lib/github-shared";
-import { cleanGithubPathPart, isCloseGithubProjectName, readGithubBlobBatch, readGithubRepoFiles, readGithubRepoTree } from "@/lib/github-import.server";
+import { cleanGithubPathPart, isCloseGithubProjectName, MAX_REPO_FILES, readGithubBlobBatch, readGithubRepoFiles, readGithubRepoTree } from "@/lib/github-import.server";
 import { z } from "zod";
+import { readAllProjectFiles } from "@/lib/project-files";
 import { githubFetch } from "@/lib/github-shared";
 // Every GitHub request in this file carries the required User-Agent.
 const fetch = githubFetch;
@@ -256,7 +257,7 @@ export const importGithubRepoAsProject = createServerFn({ method: "POST" })
       .eq("user_id", context.userId)
       .maybeSingle();
     const token = (tok as any)?.access_token as string | undefined;
-    const { branch, files } = await readGithubRepoFiles({ ...data, owner, repo, token });
+    const { branch, files, skippedFiles } = await readGithubRepoFiles({ ...data, owner, repo, token });
     const subpath = (data.subpath || "").replace(/^\/+|\/+$/g, "");
     const projectName = subpath ? `${repo}/${subpath.split("/").pop()}` : repo;
 
@@ -338,7 +339,7 @@ export const importGithubRepoAsProject = createServerFn({ method: "POST" })
       }, { onConflict: "project_id" });
     if (linkError) throw new Error(linkError.message);
 
-    return { projectId, branch, fileCount: rows.length, resumed: continuedExistingProject };
+    return { projectId, branch, fileCount: rows.length, resumed: continuedExistingProject, skippedFiles };
   });
 
 // ============= Push to GitHub =============
@@ -436,15 +437,9 @@ export const pushProjectToGithub = createServerFn({ method: "POST" })
     const token = ((tok as any)?.access_token as string | undefined) || (await adminGithubPat(context));
     if (!token) throw new Error("Connect GitHub first");
 
-    const { data: filesRows, error: filesErr } = await context.supabase
-      .from("files" as any)
-      .select("path, content")
-      .eq("project_id", data.projectId)
-      .eq("user_id", context.userId);
-    if (filesErr) throw new Error(filesErr.message);
-    const files = (filesRows || []) as unknown as { path: string; content: string }[];
+    const files = await readAllProjectFiles<{ path: string; content: string }>(context.supabase, data.projectId, "path,content");
     if (files.length === 0) throw new Error("No files to push");
-    if (files.length > 800) throw new Error("Too many files to push in one commit (max 800)");
+    if (files.length > MAX_REPO_FILES) throw new Error(`Too many files to push in one commit (max ${MAX_REPO_FILES})`);
 
     const owner = cleanGithubPathPart(l.owner);
     const repo = cleanGithubPathPart(l.repo);
@@ -495,9 +490,12 @@ export const pushProjectToGithub = createServerFn({ method: "POST" })
       while (idx < files.length) {
         const i = idx++;
         const f = files[i];
+        if (!f) continue;
+        const encoded = /^data:[^;]+;base64,(.*)$/s.exec(f.content);
+        const bytes = encoded ? Buffer.from(encoded[1] ?? "", "base64") : Buffer.from(f.content, "utf8");
         const b = await gh<any>(`/git/blobs`, {
           method: "POST",
-          body: JSON.stringify({ content: Buffer.from(f.content, "utf8").toString("base64"), encoding: "base64" }),
+          body: JSON.stringify({ content: bytes.toString("base64"), encoding: "base64" }),
         });
         treeEntries.push({ path: f.path, mode: "100644", type: "blob", sha: b.sha });
       }
@@ -610,12 +608,13 @@ export const mirrorAllGithubRepos = createServerFn({ method: "POST" })
     for (const repo of batch) {
       const [owner, name] = repo.full_name.split("/");
       try {
-        const { branch, files } = await readGithubRepoFiles({
+        const { branch, files, skippedFiles } = await readGithubRepoFiles({
           owner,
           repo: name,
           branch: repo.default_branch,
           token,
         });
+        if (skippedFiles.length) throw new Error(`Some files could not be copied: ${skippedFiles.map((item) => `${item.path} (${item.reason})`).join("; ")}`);
         const { data: project, error: projectError } = await context.supabase
           .from("projects" as any)
           .insert({
@@ -701,7 +700,7 @@ export const startGithubImport = createServerFn({ method: "POST" })
       .maybeSingle();
     const token = (tok as any)?.access_token as string | undefined;
 
-    const { branch, blobs, stripPrefix } = await readGithubRepoTree({
+    const { branch, blobs, stripPrefix, skippedFiles } = await readGithubRepoTree({
       owner, repo, branch: data.branch, subpath: data.subpath, token,
     });
 
@@ -763,7 +762,7 @@ export const startGithubImport = createServerFn({ method: "POST" })
         default_branch: branch,
       }, { onConflict: "project_id" });
 
-    return { projectId: projectId!, branch, resumed, stripPrefix, blobs, owner, repo };
+    return { projectId: projectId!, branch, resumed, stripPrefix, blobs, owner, repo, skippedFiles };
   });
 
 export const fetchGithubBlobBatch = createServerFn({ method: "POST" })
@@ -792,16 +791,16 @@ export const fetchGithubBlobBatch = createServerFn({ method: "POST" })
       .maybeSingle();
     const token = (tok as any)?.access_token as string | undefined;
 
-    const files = await readGithubBlobBatch({
+    const result = await readGithubBlobBatch({
       owner: data.owner,
       repo: data.repo,
       blobs: data.blobs,
       stripPrefix: data.stripPrefix,
       token,
     });
-    if (files.length === 0) return { saved: 0 };
+    if (result.files.length === 0) return { saved: 0, failed: result.failed };
 
-    const rows = files.map((f) => ({
+    const rows = result.files.map((f) => ({
       project_id: data.projectId,
       user_id: context.userId,
       path: f.path,
@@ -811,7 +810,7 @@ export const fetchGithubBlobBatch = createServerFn({ method: "POST" })
       .from("files" as any)
       .upsert(rows, { onConflict: "project_id,path" });
     if (error) throw new Error(error.message);
-    return { saved: rows.length };
+    return { saved: rows.length, failed: result.failed };
   });
 // ============= One-click export: create a new repo and link it =============
 export const exportProjectToGithub = createServerFn({ method: "POST" })
@@ -826,7 +825,7 @@ export const exportProjectToGithub = createServerFn({ method: "POST" })
     const name = data.repoName.trim().replace(/[^\w.-]+/g, "-").slice(0, 100);
     const res = await fetch("https://api.github.com/user/repos", {
       method: "POST",
-      headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "Content-Type": "application/json", "User-Agent": "forge" },
+      headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "Content-Type": "application/json", "User-Agent": "CodeHaven/1.0" },
       body: JSON.stringify({ name, private: data.isPrivate, auto_init: true }),
     });
     if (!res.ok) throw new Error(`GitHub ${res.status}: ${(await res.text()).slice(0, 240)}`);

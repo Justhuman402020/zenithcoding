@@ -8,6 +8,7 @@ import { consumeStream, convertToModelMessages, createUIMessageStream, createUIM
 import { z } from "zod";
 import { createClient } from "@supabase/supabase-js";
 import { recoveryHeaders } from "@/lib/build-recovery";
+import { readAllProjectFiles } from "@/lib/project-files";
 import { debit, ensureWelcomeGrant, hasUnlimitedCredits } from "@/lib/credits.server";
 import { createTrace } from "@/lib/trace.server";
 import {
@@ -316,16 +317,13 @@ export const Route = createFileRoute("/api/public/chat")({
         // can one-click revert to this stable version if the build fails.
         if (needsFileChange) {
           // Read files now (before any edit) but save the snapshot in the background.
-          const { data: currentFiles } = await supabase
-            .from("files")
-            .select("path,content")
-            .eq("project_id", projectId);
+          const currentFiles = await readAllProjectFiles<{ path: string; content: string }>(supabase, projectId);
           void trace.time("snapshot.create", async () => {
             await supabase.from("project_snapshots").insert({
               project_id: projectId,
               user_id: userId,
               label: lastUserText.slice(0, 120) || "pre-build",
-              files: currentFiles ?? [],
+              files: currentFiles,
             });
           });
         }
@@ -644,13 +642,13 @@ export const Route = createFileRoute("/api/public/chat")({
             description: "Run the link check Publish's bundler needs (missing files/exports) and then the real TypeScript compiler, with file:line errors. Run after editing React/Vite/TypeScript files; fix every error and run again before saying done.",
             inputSchema: z.object({}),
             execute: async () => {
-              const { data } = await supabaseAdmin.from("files").select("path,content").eq("project_id", projectId);
+              const data = await readAllProjectFiles<{ path: string; content: string }>(supabaseAdmin, projectId);
               const { checkProjectBuild, formatBuildIssues } = await import("@/lib/build-check");
-              const r = checkProjectBuild((data ?? []) as any);
+              const r = checkProjectBuild(data);
               trace.log("tool.check_build", { status: r.ok ? "ok" : "error", detail: { issues: r.issues.length } });
               if (!r.ok) return { ok: false, report: formatBuildIssues(r) };
               const { runTypecheck } = await import("@/lib/agent-tools.server");
-              const t = await withKeepAlive(() => alive.ping(), () => runTypecheck((data ?? []) as any));
+              const t = await withKeepAlive(() => alive.ping(), () => runTypecheck(data));
               trace.log("tool.typecheck", { status: t.result ? (t.result.ok ? "ok" : "error") : "warn", detail: { issues: t.result?.issues.length ?? 0 } });
               if (t.result && !t.result.ok) return { ok: false, report: formatBuildIssues(t.result).replace("Build check", "Type check") };
               return { ok: true, report: `${formatBuildIssues(r)}\n${t.note}` };
@@ -1193,16 +1191,17 @@ export const Route = createFileRoute("/api/public/chat")({
                 // "Is it really done?" check before calling it Finished.
                 if (!planMode && !userStopped) {
                   const changedList = [...progressModel.files];
-                  const [{ data: changedRows }, { data: pathRows }] = await Promise.all([
+                  const [changedResult, pathRows] = await Promise.all([
                     changedList.length
                       ? supabaseAdmin.from("files").select("path,content").eq("project_id", projectId).in("path", changedList)
                       : Promise.resolve({ data: [] as any[] }),
-                    supabaseAdmin.from("files").select("path").eq("project_id", projectId),
+                    readAllProjectFiles<{ path: string }>(supabaseAdmin, projectId, "path"),
                   ]);
+                  const changedRows = changedResult.data;
                   const gate = completionGate({
                     needsFileChange,
                     changed: changedList.map((p) => ({ path: p, content: (changedRows ?? []).find((r: any) => r.path === p)?.content ?? null })),
-                    allPaths: (pathRows ?? []).map((r: any) => r.path),
+                    allPaths: pathRows.map((r) => r.path),
                     finalText: replyTexts[replyTexts.length - 1] ?? "",
                   });
                   trace.log("gate.check", { status: gate.ok ? "ok" : "warn", message: gate.ok ? undefined : gate.reason, detail: { changed: changedList.length, retries: gateRetries } });
@@ -1223,9 +1222,8 @@ export const Route = createFileRoute("/api/public/chat")({
                     incompleteReason = null;
                   }
                   if (gate.ok && changedList.length) {
-                    const { data: allRows } = await supabaseAdmin.from("files").select("path,content").eq("project_id", projectId);
+                    const rows = await readAllProjectFiles<{ path: string; content: string }>(supabaseAdmin, projectId);
                     const { checkProjectBuild, formatBuildIssues, isBundledProject } = await import("@/lib/build-check");
-                    const rows = (allRows ?? []) as Array<{ path: string; content: string }>;
                     if (isBundledProject(rows.map((r) => r.path))) {
                       let bc = checkProjectBuild(rows);
                       let typeNote = "";

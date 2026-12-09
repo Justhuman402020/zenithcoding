@@ -1,5 +1,7 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { uploadRows } from "@/lib/zip-upload";
+import { importReportText, saveImportReport } from "@/lib/import-report";
+import type { SkippedImportFile } from "@/lib/import-files";
 import { useEffect, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useServerFn } from "@tanstack/react-start";
@@ -378,40 +380,80 @@ function Dashboard() {
   // parallel client-driven batches so the worker never has to hold a long call
   // open (which was causing the "loads and stops" symptom).
   async function runFastImport(args: { owner: string; repo: string; branch?: string; subpath?: string }) {
-    setGhProgress("Reading repository…");
+    setGhProgress("Reading every repository file…");
     const start = await startGhImport({ data: args });
     const projectId = start.projectId as string;
-    const blobs = (start as any).blobs as { path: string; sha: string }[];
-    const total = blobs.length;
-    const BATCH = 15;
+    const blobs = (start as any).blobs as { path: string; sha: string; size: number }[];
+    const skippedBeforeCopy = ((start as any).skippedFiles ?? []) as SkippedImportFile[];
+    const total = blobs.length + skippedBeforeCopy.length;
     const PARALLEL = 4;
     let done = 0;
+    let copied = 0;
+    const failed = new Map<string, SkippedImportFile>(skippedBeforeCopy.map((item) => [item.path, item]));
+
+    // Keep each request small even when the repository contains large media.
     const chunks: { path: string; sha: string }[][] = [];
-    for (let i = 0; i < blobs.length; i += BATCH) chunks.push(blobs.slice(i, i + BATCH));
-    setGhProgress(`Syncing files 0 / ${total}…`);
+    let current: { path: string; sha: string; size: number }[] = [];
+    let currentBytes = 0;
+    for (const blob of blobs) {
+      const estimatedBytes = Math.ceil(blob.size * 4 / 3);
+      if (current.length && (current.length >= 10 || currentBytes + estimatedBytes > 5_000_000)) {
+        chunks.push(current);
+        current = [];
+        currentBytes = 0;
+      }
+      current.push(blob);
+      currentBytes += estimatedBytes;
+    }
+    if (current.length) chunks.push(current);
+    setGhProgress(`Copying files 0 / ${blobs.length}…`);
+    const stripPrefix = String((start as any).stripPrefix || "");
+    const copiedPath = (path: string) => stripPrefix && path.startsWith(`${stripPrefix}/`) ? path.slice(stripPrefix.length + 1) : path === stripPrefix ? "" : path;
     let cursor = 0;
     async function worker() {
       while (cursor < chunks.length) {
         const i = cursor++;
-        try {
-          await fetchGhBlobs({
-            data: {
-              projectId,
-              owner: (start as any).owner,
-              repo: (start as any).repo,
-              stripPrefix: (start as any).stripPrefix || undefined,
-              blobs: chunks[i],
-            },
-          });
-        } catch {
-          // best-effort: keep going, missing files will be surfaced in the editor
+        const original = chunks[i];
+        if (!original) continue;
+        let pending = original;
+        let lastError = "The file could not be copied";
+        let lastFailures = new Map<string, string>();
+        for (let attempt = 1; attempt <= 2 && pending.length; attempt += 1) {
+          try {
+            const res = await fetchGhBlobs({
+              data: {
+                projectId,
+                owner: (start as any).owner,
+                repo: (start as any).repo,
+                stripPrefix: (start as any).stripPrefix || undefined,
+                blobs: pending,
+              },
+            });
+            const byPath = new Map(pending.map((blob) => [copiedPath(blob.path), blob]));
+            const failures = ((res as any).failed ?? []) as SkippedImportFile[];
+            lastFailures = new Map(failures.map((item) => [item.path, item.reason]));
+            pending = failures.flatMap((item) => {
+              const blob = byPath.get(item.path);
+              return blob ? [blob] : [];
+            });
+            lastError = failures[0]?.reason ?? lastError;
+          } catch (error) {
+            lastError = error instanceof Error ? error.message : "The network interrupted this batch";
+          }
         }
-        done += chunks[i].length;
-        setGhProgress(`Syncing files ${Math.min(done, total)} / ${total}…`);
+        for (const blob of pending) {
+          const path = copiedPath(blob.path);
+          failed.set(path, { path, reason: `${lastFailures.get(path) ?? lastError}; the batch also failed after retrying` });
+        }
+        done += original.length;
+        copied += original.length - pending.length;
+        setGhProgress(`Copied ${copied} files · checked ${Math.min(done, blobs.length)} / ${blobs.length}…`);
       }
     }
     await Promise.all(Array.from({ length: PARALLEL }, worker));
-    return { projectId, resumed: !!(start as any).resumed, total };
+    const report = { source: "GitHub" as const, skipped: [...failed.values()] };
+    saveImportReport(projectId, report);
+    return { projectId, resumed: !!(start as any).resumed, total, copied, failed: report.skipped };
   }
 
   async function quickImportRepo(fullName: string, defaultBranch: string) {
@@ -421,12 +463,12 @@ function Dashboard() {
     setImportingRepo(fullName);
     try {
       const result = await runFastImport({ owner, repo, branch: defaultBranch || undefined });
-      toast.success(
-        result.resumed
-          ? `Reopening ${fullName} — picking up where you left off`
-          : `Importing ${result.total} files from ${fullName} in the background`,
-      );
-      navigate({ to: "/p/$projectId", params: { projectId: result.projectId } });
+      if (result.failed.length) {
+        toast.warning(`Copied ${result.copied} of ${result.total} files from ${fullName}`, { description: importReportText({ source: "GitHub", skipped: result.failed }), duration: 15000 });
+      } else {
+        toast.success(result.resumed ? `Reopening ${fullName} — checking the preview` : `Copied all ${result.copied} files from ${fullName} — checking the preview`);
+      }
+      navigate({ to: "/p/$projectId", params: { projectId: result.projectId }, search: { zipcheck: "1" } as any });
     } catch (err: any) {
       toast.error(err?.message || "Import failed");
     } finally {
@@ -569,7 +611,9 @@ function Dashboard() {
       );
       void supabase.from("project_brain_notes").upsert({ project_id: project.id, user_id: userRes.user.id, content: `Site explanation: ${explanation}`, updated_at: new Date().toISOString() });
       void applyBackend({ data: { projectId: project.id } }).catch(() => {});
-      toast.success(`Imported ${unpacked.files.length} files · checking the preview for errors`, { id: notice });
+      saveImportReport(project.id, { source: "ZIP", skipped: unpacked.skippedFiles });
+      toast.success(`Imported ${unpacked.files.length} files · rebuilding and checking the preview`, { id: notice });
+      if (unpacked.skippedFiles.length) toast.warning(`${unpacked.skippedFiles.length} ZIP files were not copied`, { description: importReportText({ source: "ZIP", skipped: unpacked.skippedFiles }), duration: 15000 });
       navigate({ to: "/p/$projectId", params: { projectId: project.id }, search: { zipcheck: "1" } as any });
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not import that ZIP", { id: notice });
@@ -682,14 +726,14 @@ function Dashboard() {
     setGhProgress("Reading and saving repo…");
     try {
       const result = await runFastImport({ owner, repo, branch: branch || undefined, subpath: subpath || undefined });
-      toast.success(
-        result.resumed
-          ? `Reopening ${owner}/${repo} — picking up where you left off`
-          : `Imported ${result.total} files from ${owner}/${repo}`,
-      );
+      if (result.failed.length) {
+        toast.warning(`Copied ${result.copied} of ${result.total} files from ${owner}/${repo}`, { description: importReportText({ source: "GitHub", skipped: result.failed }), duration: 15000 });
+      } else {
+        toast.success(result.resumed ? `Reopening ${owner}/${repo} — checking the preview` : `Copied all ${result.copied} files from ${owner}/${repo} — checking the preview`);
+      }
       setGhOpen(false);
       setGhUrl(""); setGhSelectedRepo(""); setGhBranch(""); setGhSubpath("");
-      navigate({ to: "/p/$projectId", params: { projectId: result.projectId } });
+      navigate({ to: "/p/$projectId", params: { projectId: result.projectId }, search: { zipcheck: "1" } as any });
     } catch (err: any) {
       toast.error(err?.message || "Import failed");
     } finally {

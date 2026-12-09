@@ -1,7 +1,8 @@
 # src/lib notes
 
+- Whole-project file reads use readAllProjectFiles (src/lib/project-files.ts) in 500-row pages so imports over 1,000 files reach preview, build checks, export, push and publish without truncation.
 - Cloudflare pool rules live as pure functions in src/lib/cf-pool-policy.ts; chat.ts only calls them, so rules stay unit-testable.
-- Retain ZIP media and upload it in size-capped, timed, retried upserts (src/lib/zip-upload.ts) so slow networks show progress, never hang; post-import ZIP errors auto-fix via OpenRouter build, max 3 rounds. Namespace builds under .code-haven-build/.
+- Retain every ZIP/GitHub file: source stays text, binary and unknown formats keep exact bytes as data URLs, failed paths are named, and uploads use timed, retried batches (src/lib/zip-upload.ts). Both import types run the same preview repair loop with the manually selected OpenRouter build model and no round cap until clean or stopped. Namespace builds under .code-haven-build/.
 - Site AI chat can run on the owner's Cloudflare pool via a per-project token (src/lib/project-ai-policy.ts rules, /api/public/sites/ai/chat); pool keys never leave Code Haven and the switch stops access instantly.
 - Finished React/Vite edits pass build-check.ts links then real tsc in E2B (agent-tools.server.ts), max 3 repairs.
 - Legacy saved Ollama builds only go through src/lib/ollama-native.ts (native /api/chat with num_ctx and sliced prompt warm-up); Ollama's /v1 cannot raise its 4k default context and tunnels drop silent waits after ~100s.
@@ -9,4 +10,4 @@
 - Claude build (claude-build*.ts): key + model in platform_integration_keys service build_claude, saved only after a free /v1/models test; build screen sends x-forge-build-provider: claude and chat.ts uses Anthropic's OpenAI-compatible endpoint directly with no ping and no fallback to OpenRouter/Cloudflare.
 
 - OpenAI build mirrors Claude settings in service build_openai; use the OpenAI SDK Responses API for tools/images and skip inference pings. New builds cannot use Ollama; recovery retains the saved engine/model.
-- Imported projects ask about keys once (projects.key_intake, src/lib/import-intake.ts); missing keys never block a build, and SSR imports get a Cloudflare-planned Vite rebuild offer instead of auto-fix loops.
+- Imported projects ask about keys once (projects.key_intake, src/lib/import-intake.ts); missing keys keep their names with safe placeholders and never block a build. No/Done immediately continues the import repair, and SSR imports automatically rebuild as preview-ready Vite + React without a Cloudflare planning card.

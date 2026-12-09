@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { keyQuestion, isSSRBuildError, ssrFrameworkFromPackage } from "./import-intake";
+import { keyQuestion, isSSRBuildError, rebuildPlanPrompt, rebuildPrompt, ssrFrameworkFromPackage } from "./import-intake";
 import { detectSSRFramework } from "./browser-build";
 
 describe("import key intake", () => {
@@ -17,6 +17,11 @@ describe("import key intake", () => {
   });
   it("asks nothing when all keys are saved", () => {
     expect(keyQuestion(["A"], ["A"], null, null)).toBeNull();
+  });
+  it("builds server-rendered imports immediately but preserves planning outside imports", () => {
+    expect(rebuildPrompt("Next.js")).toContain("Rebuild it NOW");
+    expect(rebuildPrompt("Next.js")).toContain("manually selected OpenRouter build model");
+    expect(rebuildPlanPrompt("Next.js")).toContain("wait for my approval");
   });
   it("detects server-rendered imports so a rebuild is offered", () => {
     expect(ssrFrameworkFromPackage(JSON.stringify({ dependencies: { "@tanstack/react-start": "1" } }), detectSSRFramework)).toBe("TanStack Start");

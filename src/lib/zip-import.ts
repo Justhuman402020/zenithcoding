@@ -1,19 +1,5 @@
-import { unzipSync, strFromU8 } from "fflate";
-
-const SKIP = /(^|\/)(__MACOSX|node_modules|\.git|\.DS_Store|Thumbs\.db)(\/|$)/i;
-const BINARY: Record<string, string> = {
-  png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp",
-  ico: "image/x-icon", avif: "image/avif", bmp: "image/bmp", apng: "image/apng",
-  woff: "font/woff", woff2: "font/woff2", ttf: "font/ttf", otf: "font/otf",
-  mp3: "audio/mpeg", wav: "audio/wav", mp4: "video/mp4", webm: "video/webm", pdf: "application/pdf",
-};
-const MAX_FILE = 4_000_000;
-
-function toBase64(u8: Uint8Array) {
-  let s = "";
-  for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode(...u8.subarray(i, i + 0x8000));
-  return btoa(s);
-}
+import { unzipSync } from "fflate";
+import { importedFileContent, safeImportedPath, type ImportedProjectFile, type SkippedImportFile } from "./import-files";
 
 /** True when the file is a zip — checks the name, the type, or the "PK" bytes at the start (phones often hide the name/type). */
 export async function isZipFile(file: File): Promise<boolean> {
@@ -26,44 +12,58 @@ export async function isZipFile(file: File): Promise<boolean> {
   }
 }
 
-/** Unpack a zip in the browser. Text files keep their text; images/fonts become data: URLs. */
-export async function unpackZip(file: File): Promise<{ files: { path: string; content: string }[]; skipped: number }> {
+/**
+ * Unpack every regular file. Known source/config formats stay editable text;
+ * images, fonts, archives and unknown formats keep their exact bytes as data
+ * URLs. Unsafe paths and unreadable entries are reported individually.
+ */
+export async function unpackZip(file: File): Promise<{ files: ImportedProjectFile[]; skipped: number; skippedFiles: SkippedImportFile[] }> {
   const entries = unzipSync(new Uint8Array(await file.arrayBuffer()));
-  let paths = Object.keys(entries).filter((p) => !p.endsWith("/") && !SKIP.test(p));
-  // Strip a single shared top-level folder wrapper (e.g. trust-wallet-clone/...)
-  while (paths.length && paths.every((p) => p.includes("/"))) {
-    const top = paths[0].split("/")[0];
-    if (!paths.every((p) => p.startsWith(top + "/"))) break;
-    // Never strip a real project folder such as src/ — only a wrapper folder.
-    if (/^(src|public|app|assets|components|pages|lib|static)$/i.test(top)) break;
-    paths = paths.map((p) => p.slice(top.length + 1));
-    for (const k of Object.keys(entries)) {
-      if (k.startsWith(top + "/")) entries[k.slice(top.length + 1)] = entries[k];
-    }
+  const rows = Object.entries(entries)
+    .filter(([path]) => !path.endsWith("/"))
+    .map(([path, data]) => ({ path, data }));
+
+  // Strip only a shared archive wrapper, never a real source/public folder.
+  let strip = "";
+  while (rows.length && rows.every((row) => row.path.includes("/"))) {
+    const first = rows[0];
+    if (!first) break;
+    const top = first.path.split("/")[0] ?? "";
+    if (!top || !rows.every((row) => row.path.startsWith(`${top}/`))) break;
+    if (/^(src|public|app|assets|components|pages|lib|static|node_modules|\.git)$/i.test(top)) break;
+    strip += `${top}/`;
   }
-  const files: { path: string; content: string }[] = [];
-  let skipped = 0;
-  for (const path of paths) {
-    const data = entries[path];
-    if (!data || !path) { skipped++; continue; }
-    const ext = path.split(".").pop()?.toLowerCase() ?? "";
-    const mime = BINARY[ext];
-    if (mime) files.push({ path, content: `data:${mime};base64,${toBase64(data)}` });
-    else {
-      if (data.length > MAX_FILE) { skipped++; continue; }
-      const text = strFromU8(data);
-      if (text.includes("\u0000")) { skipped++; continue; }
-      files.push({ path, content: text });
+
+  const files: ImportedProjectFile[] = [];
+  const skippedFiles: SkippedImportFile[] = [];
+  const seen = new Set<string>();
+  for (const row of rows) {
+    const path = row.path.slice(strip.length);
+    if (!safeImportedPath(path)) {
+      skippedFiles.push({ path: row.path, reason: "Unsafe file path" });
+      continue;
+    }
+    if (seen.has(path)) {
+      skippedFiles.push({ path, reason: "The ZIP contains this path more than once; the first copy was kept" });
+      continue;
+    }
+    try {
+      files.push({ path, content: importedFileContent(path, row.data) });
+      seen.add(path);
+    } catch (error) {
+      skippedFiles.push({ path, reason: error instanceof Error ? error.message : "Could not read this file" });
     }
   }
   files.sort((a, b) => a.path.localeCompare(b.path));
+
   // Build runner: save the missing Vite/React setup once, under the hidden
   // .code-haven-build/scaffold/ folder. The user's own files are never replaced.
   const { scaffoldBuild } = await import("./zip-scaffold");
   const userFiles = files.filter((f) => !f.path.startsWith(".code-haven-build/"));
   for (const added of scaffoldBuild(userFiles).added) {
     const i = files.findIndex((f) => f.path === added.path);
-    if (i >= 0) files[i] = added; else files.push(added);
+    if (i >= 0) files[i] = added;
+    else files.push(added);
   }
-  return { files, skipped };
+  return { files, skipped: skippedFiles.length, skippedFiles };
 }

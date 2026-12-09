@@ -118,7 +118,8 @@ export const remixGithubTemplate = createServerFn({ method: "POST" })
     const { readGithubRepoFiles, verifiedGithubToken } = await import("./github-import.server");
     const saved = (await getIntegrationKey("github", "token")) ?? undefined;
     const token = await verifiedGithubToken(owner, repo, saved);
-    const { files } = await readGithubRepoFiles({ owner, repo, branch: data.branch, token });
+    const { files, skippedFiles } = await readGithubRepoFiles({ owner, repo, branch: data.branch, token });
+    if (skippedFiles.length) throw new Error(`Some template files could not be copied: ${skippedFiles.map((item) => `${item.path} (${item.reason})`).join("; ")}`);
 
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { data: ws } = await supabaseAdmin

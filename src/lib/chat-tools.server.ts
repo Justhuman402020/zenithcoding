@@ -6,6 +6,7 @@ import { tool } from "ai";
 import { z } from "zod";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import type { TraceLogger } from "./trace.server";
+import { readAllProjectFiles } from "./project-files";
 
 export type WriteResult =
   | { ok: true; path: string; bytes: number }
@@ -53,8 +54,8 @@ export function createSupabaseFileStore(
 ): ProjectFileStore {
   return {
     async list() {
-      const { data } = await supabase.from("files").select("path").eq("project_id", projectId).order("path");
-      return (data ?? []).map((f: { path: string }) => f.path);
+      const data = await readAllProjectFiles<{ path: string }>(supabase, projectId, "path");
+      return data.map((file) => file.path);
     },
     async read(path) {
       const { data, error } = await supabase

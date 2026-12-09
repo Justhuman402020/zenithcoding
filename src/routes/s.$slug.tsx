@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { createClient } from "@supabase/supabase-js";
 import { publishedFilePath } from "@/lib/publish-files";
+import { readAllProjectFiles } from "@/lib/project-files";
 
 function normalizeAssetPath(path: string): string {
   return path.trim().replace(/^\.{0,2}\/+/, "").replace(/\/+/g, "/");
@@ -47,13 +48,9 @@ export const Route = createFileRoute("/s/$slug")({
           });
         }
 
-        const { data: files } = await supabase
-          .from("files")
-          .select("path,content,kind" as any)
-          .eq("project_id", project.id);
+        const rows = await readAllProjectFiles<{ path: string; content: string; kind?: string }>(supabase, project.id, "path,content,kind");
 
         // Prefer built artifacts (kind='build') when present; otherwise fall back to source.
-        const rows = ((files ?? []) as unknown) as Array<{ path: string; content: string; kind?: string }>;
         const built = rows.filter((r) => (r as any).kind === "build");
         const source = rows.filter((r) => (r as any).kind !== "build");
         const serving = (built.length > 0 ? built : source).map((file) => ({ ...file, path: publishedFilePath(file) }));

@@ -30,7 +30,7 @@ export async function inspectBrainZip(bytes: Uint8Array, name: string) {
   const blob = new File([new Uint8Array(bytes)], name, { type: "application/zip" });
   const result = await unpackZip(blob);
   if (!result.files.length) throw new Error("This ZIP has no usable source files.");
-  if (result.skipped) throw new Error(`${result.skipped} files could not be read. Use a source ZIP without oversized text or unsupported binary files.`);
+  if (result.skipped) throw new Error(`Some files could not be read: ${result.skippedFiles.map((item) => `${item.path} (${item.reason})`).join("; ")}`);
   return result.files;
 }
 

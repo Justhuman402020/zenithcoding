@@ -9,6 +9,7 @@ import {
   searchFiles, selectSandboxFiles, type ProjectFile,
 } from "./agent-tools-policy";
 import type { BrowserSession } from "./browser-session.server";
+import { readAllProjectFiles } from "./project-files";
 import type { ReaderRef } from "./browser-vision.server";
 import {
   BROWSER_MAX_STEPS, browserKernelCode, browserStepSchema, hidePreviewToken, resolveTarget, validateSteps, withPath,
@@ -43,8 +44,7 @@ export async function runTypecheck(rows: ProjectFile[]): Promise<TypecheckOutcom
 
 async function projectRows(projectId: string): Promise<ProjectFile[]> {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-  const { data } = await supabaseAdmin.from("files").select("path,content").eq("project_id", projectId);
-  return (data ?? []) as ProjectFile[];
+  return readAllProjectFiles<ProjectFile>(supabaseAdmin, projectId);
 }
 
 async function safeFetch(url: string, init: RequestInit = {}, timeoutMs = 20_000) {

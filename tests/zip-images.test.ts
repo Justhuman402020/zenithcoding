@@ -35,6 +35,16 @@ describe("ZIP pictures through preview build", () => {
     expect(assetKey(map, "/p/images%2Fcover.png")).toBe("images/cover.png");
   });
 
+  it("keeps unknown binary file types and reports only genuinely skipped paths", async () => {
+    const unknown = new Uint8Array([0, 255, 17, 128]);
+    const archive = zipSync({ "index.html": strToU8("<html></html>"), "assets/custom.data": unknown });
+    const result = await unpackZip(new File([archive], "unknown-files.zip"));
+    const kept = result.files.find((file) => file.path === "assets/custom.data");
+    expect(result.skippedFiles).toEqual([]);
+    expect(kept?.content.startsWith("data:application/octet-stream;base64,")).toBe(true);
+    expect(Array.from(Uint8Array.from(atob(kept?.content.split(",")[1] ?? ""), (c) => c.charCodeAt(0)))).toEqual(Array.from(unknown));
+  });
+
   it("does not silently discard a picture larger than four megabytes", async () => {
     const image = new Uint8Array(4_000_001); image.set(bytes);
     const archive = zipSync({ "index.html": strToU8("<html></html>"), "public/large.png": image });

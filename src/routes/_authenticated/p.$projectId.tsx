@@ -2,12 +2,14 @@ import { cn } from "@/lib/utils";
 import { useRunClock } from "@/hooks/use-run-clock";
 import { durationLabel } from "@/lib/work-log";
 import { uploadRows } from "@/lib/zip-upload";
+import { importReportText, readImportReport, saveImportReport, type ImportReport } from "@/lib/import-report";
 import { buildStoragePath } from "@/lib/publish-files";
 import { ScrolltideTemplates } from "@/components/ScrolltideTemplates";
 import { isScrolltideLookup } from "@/lib/runtime-mcp/scrolltide-policy";
 import { editorRequestChoice, type EditorBuildMode } from "@/lib/image-delivery";
 import { handoffPlanPrompt } from "@/lib/chat-handoff";
-import { keyQuestion, isSSRBuildError, rebuildPrompt, ssrFrameworkFromPackage, type KeyIntake } from "@/lib/import-intake";
+import { keyQuestion, isSSRBuildError, rebuildPlanPrompt, rebuildPrompt, ssrFrameworkFromPackage, type KeyIntake } from "@/lib/import-intake";
+import { readAllProjectFiles } from "@/lib/project-files";
 import { detectSSRFramework } from "@/lib/browser-build";
 import { scanEnvKeys } from "@/lib/env-scanner";
 import { NeuronsBar } from "@/components/CloudflarePoolPanel";
@@ -429,6 +431,8 @@ function ProjectEditor() {
   const [pendingSecret, setPendingSecret] = useState<SecretIntent | null>(null);
   const [savedSecretKeys, setSavedSecretKeys] = useState<string[]>([]);
   const [keyIntake, setKeyIntake] = useState<{ loaded: boolean; answer: KeyIntake; keys: string[] | null; form: boolean }>({ loaded: false, answer: null, keys: null, form: false });
+  const [importReport, setImportReport] = useState<ImportReport | null>(null);
+  const [importSession, setImportSession] = useState(false);
   const [rebuildDismissed, setRebuildDismissed] = useState(false);
   const [nextBuildPrompts, setNextBuildPrompts] = useState<string[]>([]);
   const stickToBottomRef = useRef(true);
@@ -470,7 +474,8 @@ function ProjectEditor() {
     setOpenaiBuild(on); openaiBuildRef.current = on; setClaudeBuild(claude); claudeBuildRef.current = claude;
   }, []);
   const requestModeRef = useRef<EditorBuildMode | null>(null);
-  // One-shot pre-approval for the automatic ZIP error fix (OpenRouter build model only).
+  // One-shot approval for each automatic import repair. These requests always
+  // use the manually selected OpenRouter build model, never Claude/ChatGPT/Cloudflare.
   const zipAutoApproveRef = useRef(false);
   // One-shot: the owner already said Yes in the side chat to Cloudflare planning this work.
   const handoffApproveRef = useRef(false);
@@ -575,14 +580,15 @@ function ProjectEditor() {
   };
   useEffect(() => {
     void refreshSavedSecrets();
+    setImportReport(readImportReport(projectId));
   }, [projectId]);
 
   // load project + files + history + token
   useEffect(() => {
     (async () => {
-      const [{ data: proj }, { data: fileData }, { data: msgs }, { data: sess }] = await Promise.all([
+      const [{ data: proj }, fileData, { data: msgs }, { data: sess }] = await Promise.all([
         supabase.from("projects").select("name,published,slug,cloudflare_pages_url,key_intake,key_intake_keys").eq("id", projectId).maybeSingle(),
-        supabase.from("files").select("id,path,content").eq("project_id", projectId).or("kind.is.null,kind.neq.build").order("path"),
+        readAllProjectFiles<ProjectFile>(supabase, projectId, "id,path,content", true),
         supabase.from("chat_messages").select("id,role,content,created_at").eq("project_id", projectId).order("created_at"),
         supabase.auth.getSession(),
       ]);
@@ -613,7 +619,7 @@ function ProjectEditor() {
           message: g.last_pushed_message ?? null,
         });
       }
-      const list = (fileData ?? []) as ProjectFile[];
+      const list = fileData;
       setFiles(list);
       setActivePath(list.find((f) => f.path === "index.html")?.path ?? list[0]?.path ?? null);
       setLoadingFiles(false);
@@ -647,13 +653,8 @@ function ProjectEditor() {
   const activeFile = useMemo(() => files.find((f) => f.path === activePath) ?? null, [files, activePath]);
 
   async function refreshFiles() {
-    const { data } = await supabase
-      .from("files")
-      .select("id,path,content")
-      .eq("project_id", projectId)
-      .or("kind.is.null,kind.neq.build")
-      .order("path");
-    setFiles((data ?? []) as ProjectFile[]);
+    const data = await readAllProjectFiles<ProjectFile>(supabase, projectId, "id,path,content", true);
+    setFiles(data);
   }
 
   async function saveActive(content: string) {
@@ -695,7 +696,7 @@ function ProjectEditor() {
     const t = toast.loading(`Unpacking ${file.name}…`);
     try {
       const { unpackZip } = await import("@/lib/zip-import");
-      const { files: unpacked, skipped } = await unpackZip(file);
+      const { files: unpacked, skippedFiles } = await unpackZip(file);
       if (!unpacked.length) throw new Error("No usable files found in that zip");
       const { data: userRes } = await supabase.auth.getUser();
       if (!userRes.user) throw new Error("Please sign in again");
@@ -712,8 +713,12 @@ function ProjectEditor() {
       await refreshFiles();
       setActivePath(paths.find((p) => /(^|\/)index\.html$/i.test(p)) ?? paths[0]);
       setPreviewKey((k) => k + 1);
+      const report: ImportReport = { source: "ZIP", skipped: skippedFiles };
+      saveImportReport(projectId, report);
+      setImportReport(report);
       startZipCheck();
-      toast.success(`Imported ${unpacked.length} files${skipped ? ` (${skipped} skipped)` : ""} · checking the preview for errors`, { id: t });
+      toast.success(`Imported ${unpacked.length} files · rebuilding and checking the preview`, { id: t });
+      if (skippedFiles.length) toast.warning(`${skippedFiles.length} ZIP files were not copied`, { description: importReportText(report), duration: 15000 });
     } catch (e: any) {
       toast.error(e?.message || "Could not import that zip", { id: t });
     } finally {
@@ -724,9 +729,9 @@ function ProjectEditor() {
 
   async function exportZip() {
     const { zipSync, strToU8 } = await import("fflate");
-    const { data } = await supabase.from("files").select("path,content").eq("project_id", projectId).or("kind.is.null,kind.neq.build");
+    const data = await readAllProjectFiles<{ path: string; content: string }>(supabase, projectId, "path,content", true);
     const tree: Record<string, Uint8Array> = {};
-    for (const f of (data ?? []) as { path: string; content: string }[]) {
+    for (const f of data) {
       const m = /^data:[^;]+;base64,(.*)$/s.exec(f.content);
       tree[f.path.replace(/^\/+/, "")] = m ? Uint8Array.from(atob(m[1]!), (c) => c.charCodeAt(0)) : strToU8(f.content);
     }
@@ -741,9 +746,9 @@ function ProjectEditor() {
 
   async function clearAllCode() {
     if (!confirm("Delete ALL code in this project? A copy is saved in History first so you can restore it.")) return;
-    const { data } = await supabase.from("files").select("path,content").eq("project_id", projectId).or("kind.is.null,kind.neq.build");
+    const data = await readAllProjectFiles<{ path: string; content: string }>(supabase, projectId, "path,content", true);
     const { data: u } = await supabase.auth.getUser();
-    if (u.user && data?.length) await supabase.from("project_snapshots").insert({ project_id: projectId, user_id: u.user.id, label: "Before clearing all code", files: data as any });
+    if (u.user && data.length) await supabase.from("project_snapshots").insert({ project_id: projectId, user_id: u.user.id, label: "Before clearing all code", files: data as any });
     const { error } = await supabase.from("files").delete().eq("project_id", projectId);
     if (error) return toast.error(error.message);
     setActivePath(null);
@@ -946,17 +951,17 @@ function ProjectEditor() {
           headers["x-forge-mode"] = choice.mode;
           headers["x-forge-engine"] = choice.engine;
           if (choice.imageBuild) headers["x-forge-image-build"] = "yes";
-          const useOpenAI = openaiBuildRef.current && choice.mode === "build" && choice.engine === "openrouter";
-          const useClaude = !useOpenAI && claudeBuildRef.current && choice.mode === "build" && choice.engine === "openrouter";
+          const zipAutoApproved = zipAutoApproveRef.current && choice.mode === "build" && choice.engine === "openrouter" && !choice.imageBuild;
+          const useOpenAI = !zipAutoApproved && openaiBuildRef.current && choice.mode === "build" && choice.engine === "openrouter";
+          const useClaude = !zipAutoApproved && !useOpenAI && claudeBuildRef.current && choice.mode === "build" && choice.engine === "openrouter";
           if (useOpenAI) headers["x-forge-build-provider"] = "openai";
           if (useClaude) headers["x-forge-build-provider"] = "claude";
-          const zipAutoApproved = zipAutoApproveRef.current && choice.engine === "openrouter" && !choice.imageBuild;
           zipAutoApproveRef.current = false;
           const handoffApproved = handoffApproveRef.current && choice.engine === "cloudflare";
           handoffApproveRef.current = false;
           if (handoffApproved) { /* Yes was given in the side chat for this Cloudflare plan. */ }
           else if (scrolltideDraftRef.current) headers["x-forge-scrolltide-draft"] = scrolltideDraftRef.current;
-          else if (zipAutoApproved) { /* Owner asked ZIP errors to be fixed immediately with the OpenRouter build model. */ }
+          else if (zipAutoApproved) { /* The import approval covers immediate repairs with the selected OpenRouter build model. */ }
           else if (!(await requestApproval(choice.engine === "cloudflare" ? "cloudflare" : choice.imageBuild ? "openrouter-image" : "openrouter", choice.engine === "cloudflare" ? "Use Cloudflare for this request? Yes approves Neuron usage." : useClaude ? (choice.imageBuild ? "Send the image and text to your selected Claude model?" : "Send this build to your selected Claude model?") : useOpenAI ? (choice.imageBuild ? "Send the image and text to your selected OpenAI model?" : "Send this build to your selected OpenAI model?") : choice.imageBuild ? "Send the image and text to your selected OpenRouter image model?" : "Send this build to your selected OpenRouter model?"))) throw new Error("Request not approved");
           headers["x-forge-approved"] = "yes";
           headers["x-forge-auto"] = choice.engine === "cloudflare" ? "on" : "off";
@@ -1087,8 +1092,7 @@ function ProjectEditor() {
   // Safe fixes: a copy of every file is saved before a fix runs.
   const [fixBackup, setFixBackup] = useState<{ files: { path: string; content: string }[]; at: number } | null>(null);
   async function takeFixSnapshot() {
-    const { data } = await supabase.from("files").select("path,content").eq("project_id", projectId).or("kind.is.null,kind.neq.build");
-    const snap = (data ?? []) as { path: string; content: string }[];
+    const snap = await readAllProjectFiles<{ path: string; content: string }>(supabase, projectId, "path,content", true);
     setFixBackup({ files: snap, at: Date.now() });
     const { data: u } = await supabase.auth.getUser();
     if (u.user) await supabase.from("project_snapshots").insert({ project_id: projectId, user_id: u.user.id, label: "Before fix", files: snap as any });
@@ -1153,9 +1157,13 @@ function ProjectEditor() {
     if (!isBusy) setFixSending(false);
   }, [isBusy]);
 
-  // ---- ZIP check: after an import, watch the preview; fix errors with the build model (max 3 rounds). ----
+  // ---- Import check: GitHub and ZIP both repair until the preview is clean.
+  // There is deliberately no round cap; the visible Stop control ends the loop.
   const zipCheckRef = useRef<{ rounds: number; settleUntil: number } | null>(null);
   const [zipCheckSeq, setZipCheckSeq] = useState(0);
+  const [zipCheckActive, setZipCheckActive] = useState(false);
+  const [zipCheckMessage, setZipCheckMessage] = useState("Watching the imported preview…");
+  const [zipCheckLog, setZipCheckLog] = useState<Array<{ round: number; detail: string; state: "working" | "checking" | "done" | "stopped" }>>([]);
   const zipLatestRef = useRef({ autoBuild, previewError, isBusy, previewDoc, needsBuild });
   zipLatestRef.current = { autoBuild, previewError, isBusy, previewDoc, needsBuild };
   const zipWasBusyRef = useRef(false);
@@ -1165,8 +1173,20 @@ function ProjectEditor() {
     try { if (rounds == null) sessionStorage.removeItem(zipKey); else sessionStorage.setItem(zipKey, String(rounds)); } catch { /* private mode */ }
   }
   function startZipCheck(rounds = 0) {
-    zipCheckRef.current = { rounds, settleUntil: Date.now() + 1500 };
-    saveZipCheck(rounds);
+    const existing = zipCheckRef.current;
+    const actualRounds = existing?.rounds ?? rounds;
+    zipCheckRef.current = { rounds: actualRounds, settleUntil: Date.now() + 1500 };
+    zipWasBusyRef.current = false;
+    saveZipCheck(actualRounds);
+    setImportSession(true);
+    setZipCheckActive(true);
+    setZipCheckMessage(actualRounds ? `Continuing after ${actualRounds} repair rounds…` : "Watching the imported preview…");
+    setZipCheckLog((previous) => {
+      if (existing) return previous;
+      if (actualRounds === 0) return [];
+      if (previous.length >= actualRounds) return previous;
+      return Array.from({ length: actualRounds }, (_, index) => ({ round: index + 1, detail: "Saved import repair", state: "done" as const }));
+    });
     setTab("preview");
     setZipCheckSeq((n) => n + 1);
   }
@@ -1185,11 +1205,12 @@ function ProjectEditor() {
     if (!check) return;
     if (zipWasBusyRef.current && !isBusy) {
       check.settleUntil = Date.now() + ZIP_SETTLE_MS;
+      setZipCheckMessage(`Repair round ${check.rounds} finished · checking the preview again…`);
+      setZipCheckLog((previous) => previous.map((item) => item.round === check.rounds ? { ...item, state: "checking" } : item));
       setTab("preview");
     }
     zipWasBusyRef.current = isBusy;
     if (isBusy || autoBuild.status === "building" || files.length === 0) return;
-    if (autoBuild.status === "error" && isSSRBuildError(autoBuild.error)) return; // offered as a rebuild card instead
     const hasError = autoBuild.status === "error" || !!previewError;
     const delay = Math.max(check.settleUntil - Date.now(), hasError ? 1500 : ZIP_QUIET_MS);
     const timer = window.setTimeout(() => {
@@ -1197,27 +1218,41 @@ function ProjectEditor() {
       const current = zipCheckRef.current;
       if (!current || now.isBusy || now.autoBuild.status === "building") return;
       if (now.needsBuild && now.previewDoc.includes("Building your site…")) return;
+      const buildError = now.autoBuild.status === "error" ? String(now.autoBuild.error || "Unknown build error") : null;
       const decision = zipCheckDecision({
-        buildError: now.autoBuild.status === "error" ? String(now.autoBuild.error || "Unknown build error") : null,
+        buildError,
         previewError: now.previewError ? buildErrorReport(now.previewError) : null,
         roundsUsed: current.rounds,
       });
       if (decision.action === "pass") {
         zipCheckRef.current = null;
         saveZipCheck(null);
-        toast.success(current.rounds ? `ZIP fixed — no errors left after ${current.rounds} fix${current.rounds === 1 ? "" : "es"}` : "ZIP checked — no errors found", { id: "zip-check" });
+        setZipCheckActive(false);
+        setZipCheckMessage("Preview is live · no errors found");
+        setZipCheckLog((previous) => previous.map((item) => ({ ...item, state: "done" })));
+        setTab("preview");
+        toast.success(current.rounds ? `Import preview is live — no errors after ${current.rounds} repair round${current.rounds === 1 ? "" : "s"}` : "Import preview is live — no errors found", { id: "zip-check" });
         return;
       }
       if (decision.action === "stop") {
         zipCheckRef.current = null;
         saveZipCheck(null);
+        setZipCheckActive(false);
+        setZipCheckMessage(decision.reason);
         toast.error(decision.reason, { id: "zip-check", duration: 15000 });
         return;
       }
       current.rounds = decision.round;
       saveZipCheck(decision.round);
       setPreviewError(null);
-      toast.loading(`Error found — fixing it now with your build model (${decision.round}/3)`, { id: "zip-check" });
+      const convertingSSR = isSSRBuildError(buildError);
+      const framework = convertingSSR
+        ? ssrFrameworkFromPackage(files.find((file) => file.path.replace(/^\//, "") === "package.json")?.content, detectSSRFramework) ?? "This framework"
+        : null;
+      const detail = framework ? `Convert ${framework} to a preview-ready site` : "Repair the reported preview error";
+      setZipCheckLog((previous) => [...previous.filter((item) => item.round !== decision.round), { round: decision.round, detail, state: "working" }]);
+      setZipCheckMessage(`Repair round ${decision.round} · ${detail}`);
+      toast.loading(`Import repair round ${decision.round} · using your selected OpenRouter build model`, { id: "zip-check" });
       void (async () => {
         await takeFixSnapshot();
         setMode("build");
@@ -1227,7 +1262,12 @@ function ProjectEditor() {
         requestKeyRef.current = crypto.randomUUID();
         zipAutoApproveRef.current = true;
         setTab("chat");
-        await sendMessage({ text: zipFixPrompt(decision.report, decision.round) });
+        try {
+          await sendMessage({ text: framework ? rebuildPrompt(framework) : zipFixPrompt(decision.report, decision.round) });
+        } catch (error) {
+          zipAutoApproveRef.current = false;
+          toast.error(error instanceof Error ? error.message : "Could not start this import repair", { id: "zip-check" });
+        }
       })();
     }, delay);
     return () => window.clearTimeout(timer);
@@ -1273,8 +1313,13 @@ function ProjectEditor() {
     } catch {
       /* already stopped */
     }
+    zipCheckRef.current = null;
+    saveZipCheck(null);
+    setZipCheckActive(false);
+    setZipCheckMessage("Stopped by you");
+    setZipCheckLog((previous) => previous.map((item) => item.state === "working" || item.state === "checking" ? { ...item, state: "stopped" } : item));
     setRemoteWorking(null);
-    toast.success("Stopped");
+    toast.success("Stopped", { id: "zip-check" });
     // Then tell the server so the agent stops writing files too.
     void stopJobs({ data: { projectId } }).catch(() => {});
   }, [stop, stopJobs, projectId]);
@@ -1886,8 +1931,8 @@ function ProjectEditor() {
       if (!snap) { toast.error("No saved version found for that build"); return; }
       const { data: userRes } = await supabase.auth.getUser();
       if (!userRes.user) { toast.error("Please sign in again"); return; }
-      const { data: current } = await supabase.from("files").select("path,content").eq("project_id", projectId);
-      const { error: saveErr } = await supabase.from("project_snapshots").insert({ project_id: projectId, user_id: userRes.user.id, label: "Before revert", files: (current ?? []) as any });
+      const current = await readAllProjectFiles<{ path: string; content: string }>(supabase, projectId);
+      const { error: saveErr } = await supabase.from("project_snapshots").insert({ project_id: projectId, user_id: userRes.user.id, label: "Before revert", files: current as any });
       if (saveErr) throw saveErr;
       const snapFiles = (snap.files as Array<{ path: string; content: string }>) ?? [];
       const { error: delErr } = await supabase.from("files").delete().eq("project_id", projectId);
@@ -2308,6 +2353,37 @@ function ProjectEditor() {
                   </div>
                 );
               })}
+              {(zipCheckActive || (importSession && zipCheckLog.length > 0)) && (
+                <div className="rounded-lg border border-border bg-card p-3" aria-label="Import preview repair">
+                  <div className="flex items-center gap-2">
+                    {zipCheckActive ? <Loader2 className="h-4 w-4 shrink-0 animate-spin text-primary" /> : <CheckCircle2 className="h-4 w-4 shrink-0 text-primary" />}
+                    <span className="min-w-0 flex-1 text-sm font-medium">Import preview repair</span>
+                    {zipCheckActive && <Button type="button" size="sm" variant="outline" onClick={handleStop} aria-label="Stop import repairs"><Square className="h-3.5 w-3.5" /> Stop</Button>}
+                  </div>
+                  <p className="mt-1.5 text-xs text-muted-foreground">{zipCheckMessage}</p>
+                  {zipCheckLog.length > 0 && (
+                    <div className="mt-2 space-y-1 border-t border-border pt-2">
+                      {zipCheckLog.map((item) => (
+                        <div key={item.round} className="flex items-start gap-2 text-xs">
+                          <span className="shrink-0 font-mono text-primary">Round {item.round}</span>
+                          <span className="min-w-0 flex-1 break-words text-muted-foreground">{item.detail}</span>
+                          <span className="shrink-0 text-muted-foreground">{item.state === "working" ? "Repairing" : item.state === "checking" ? "Checking" : item.state === "stopped" ? "Stopped" : "Done"}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+              {importReport && importReport.skipped.length > 0 && (
+                <details className="rounded-lg border border-destructive/40 bg-destructive/5 p-3">
+                  <summary className="cursor-pointer text-xs font-medium">{importReport.source} copy report · {importReport.skipped.length} file{importReport.skipped.length === 1 ? "" : "s"} not copied</summary>
+                  <div className="mt-2 max-h-60 space-y-1.5 overflow-y-auto">
+                    {importReport.skipped.map((item, index) => (
+                      <p key={`${item.path}-${index}`} className="break-all text-[11px] text-muted-foreground"><span className="font-medium text-foreground">{item.path}</span> — {item.reason}</p>
+                    ))}
+                  </div>
+                </details>
+              )}
               {isBusy && <WorkLogCard projectId={projectId} runId={latestJob && ["running", "queued"].includes(latestJob.status) ? `j-${latestJob.id}` : `k-${requestKeyRef.current ?? "pending"}`} title={latestJob?.prompt ?? "Current task"} running progress={remoteWorking ?? latestJob?.progress ?? "Working…"} stepCount={latestJob?.steps_done} fileCount={latestJob?.files_changed} clock={latestJob ?? undefined} />}
               {isStreaming && (() => {
                 const last = messages[messages.length - 1];
@@ -2367,6 +2443,9 @@ function ProjectEditor() {
                 const q = keyQuestion(detected, savedSecretKeys, keyIntake.answer, keyIntake.keys);
                 const record = async (answer: "provided" | "skipped") => {
                   setKeyIntake((k) => ({ ...k, answer, keys: detected, form: false }));
+                  // For an import, either answer explicitly authorizes the rebuild.
+                  // Empty boxes use placeholders and never hold the preview hostage.
+                  if (importSession || zipcheckParam) startZipCheck();
                   await supabase.from("projects").update({ key_intake: answer, key_intake_keys: detected } as any).eq("id", projectId);
                 };
                 if (!q) return null;
@@ -2390,7 +2469,7 @@ function ProjectEditor() {
                   </div>
                 );
               })()}
-              {autoBuild.status === "error" && isSSRBuildError(autoBuild.error) && !rebuildDismissed && !isBusy ? (() => {
+              {autoBuild.status === "error" && isSSRBuildError(autoBuild.error) && !importSession && !rebuildDismissed && !isBusy ? (() => {
                 const fw = ssrFrameworkFromPackage(files.find((f) => f.path.replace(/^\//, "") === "package.json")?.content, detectSSRFramework) ?? "This framework";
                 return (
                   <div className="rounded-lg border border-border bg-card/60 p-3 space-y-2">
@@ -2399,7 +2478,7 @@ function ProjectEditor() {
                       <Button type="button" size="sm" className="flex-1" onClick={async () => {
                         setRebuildDismissed(true);
                         setMode("plan"); modeRef.current = "plan";
-                        try { await deliverMessage(rebuildPrompt(fw), [], "plan"); }
+                        try { await deliverMessage(rebuildPlanPrompt(fw), [], "plan"); }
                         catch (e) { toast.error(e instanceof Error ? e.message : "Could not start planning"); }
                       }}>Yes</Button>
                       <Button type="button" size="sm" variant="outline" className="flex-1" onClick={() => setRebuildDismissed(true)}>No</Button>

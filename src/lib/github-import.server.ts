@@ -1,8 +1,11 @@
-type ImportedFile = { path: string; content: string };
-export type RepoTreeBlob = { path: string; sha: string; size: number };
+import { importedFileContent, safeImportedPath, type ImportedProjectFile, type SkippedImportFile } from "./import-files";
 
-const ALLOWED = /\.(html?|css|js|jsx|ts|tsx|json|md|txt|svg|xml|yml|yaml|vue|astro|mjs|cjs)$/i;
-const SKIP_DIR = /(^|\/)(node_modules|\.git|dist|build|\.next|\.nuxt|coverage)\//i;
+export type RepoTreeBlob = { path: string; sha: string; size: number };
+export type GithubBlobBatchResult = { files: ImportedProjectFile[]; failed: SkippedImportFile[] };
+
+export const MAX_REPO_FILES = 5000;
+export const MAX_REPO_FILE_BYTES = 25 * 1024 * 1024;
+export const MAX_REPO_TOTAL_BYTES = 250 * 1024 * 1024;
 
 export function cleanGithubPathPart(value: string) {
   return encodeURIComponent(value.trim()).replace(/%2F/g, "/");
@@ -26,42 +29,44 @@ export function isCloseGithubProjectName(a: string, b: string) {
     for (let j = 1; j <= right.length; j += 1) {
       const cost = left[i - 1] === right[j - 1] ? 0 : 1;
       const next = Math.min(
-        current[j - 1] + 1,
-        previous[j] + 1,
-        previous[j - 1] + cost,
+        (current[j - 1] ?? 0) + 1,
+        (previous[j] ?? 0) + 1,
+        (previous[j - 1] ?? 0) + cost,
       );
       current[j] = next;
-      rowMin = Math.min(rowMin, next);
+      rowMin = Math.min(rowMin ?? next, next);
     }
-    if (rowMin > maxDistance) return false;
+    if ((rowMin ?? 0) > maxDistance) return false;
     previous = current;
   }
-  return previous[right.length] <= maxDistance;
+  return (previous[right.length] ?? maxDistance + 1) <= maxDistance;
 }
-
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 // Fetch with backoff on 403/429 (secondary rate limits), honoring Retry-After,
 // then one unauthenticated retry (public repos need no token).
 export async function ghFetch(url: string, headers: Record<string, string>, tries = 4): Promise<Response> {
+  const requestHeaders = new Headers(headers);
+  requestHeaders.set("User-Agent", "CodeHaven/1.0");
   let res: Response | null = null;
   for (let a = 0; a < tries; a += 1) {
-    res = await fetch(url, { headers }).catch(() => null as any);
+    res = await fetch(url, { headers: requestHeaders }).catch(() => null);
     if (res && res.status !== 403 && res.status !== 429) return res;
     const ra = Number(res?.headers.get("retry-after"));
     const wait = Number.isFinite(ra) && ra > 0 ? Math.min(ra, 20) * 1000 : Math.min(800 * 2 ** a, 8000);
     await sleep(wait + Math.random() * 300);
   }
-  if (headers.Authorization) {
-    const { Authorization: _drop, ...anon } = headers;
-    const r2 = await fetch(url, { headers: anon }).catch(() => null as any);
+  if (requestHeaders.has("Authorization")) {
+    requestHeaders.delete("Authorization");
+    const r2 = await fetch(url, { headers: requestHeaders }).catch(() => null);
     if (r2) return r2;
   }
-  return res as Response;
+  if (!res) throw new Error("GitHub could not be reached");
+  return res;
 }
 
-// Drop a saved token GitHub rejects (401/403) so public repos still import.
+// Use an anonymous retry when GitHub rejects a token, without deleting it.
 export async function verifiedGithubToken(owner: string, repo: string, token?: string) {
   if (!token) return undefined;
   try {
@@ -83,6 +88,87 @@ function escapeRegExp(value: string) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+function stripPath(path: string, stripPrefix: string) {
+  if (!stripPrefix) return path;
+  return path.replace(new RegExp(`^${escapeRegExp(stripPrefix)}/?`), "");
+}
+
+/** Read every blob with independent retries and return named failures. */
+export async function readGithubBlobBatch({
+  owner,
+  repo,
+  blobs,
+  token,
+  stripPrefix,
+}: {
+  owner: string;
+  repo: string;
+  blobs: { path: string; sha: string }[];
+  token?: string;
+  stripPrefix?: string;
+}): Promise<GithubBlobBatchResult> {
+  const headers: Record<string, string> = {
+    Accept: "application/vnd.github+json",
+    "X-GitHub-Api-Version": "2022-11-28",
+    "User-Agent": "CodeHaven/1.0",
+  };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const strip = stripPrefix || "";
+  const files: ImportedProjectFile[] = [];
+  const failed: SkippedImportFile[] = [];
+  let idx = 0;
+
+  async function worker() {
+    while (idx < blobs.length) {
+      const i = idx++;
+      const b = blobs[i];
+      if (!b) continue;
+      const path = stripPath(b.path, strip);
+      let lastReason = "GitHub did not return this file";
+      let copied = false;
+      let attempts = 0;
+      for (let attempt = 1; attempt <= 3 && !copied; attempt += 1) {
+        attempts = attempt;
+        try {
+          await sleep(40 + Math.random() * 120);
+          const r = await ghFetch(
+            `https://api.github.com/repos/${cleanGithubPathPart(owner)}/${cleanGithubPathPart(repo)}/git/blobs/${b.sha}`,
+            headers,
+            2,
+          );
+          if (!r.ok) {
+            lastReason = `GitHub returned ${r.status} after this attempt`;
+            continue;
+          }
+          const j = await r.json();
+          const bytes = j.encoding === "base64"
+            ? new Uint8Array(Buffer.from(String(j.content ?? ""), "base64"))
+            : new TextEncoder().encode(String(j.content ?? ""));
+          if (bytes.length > MAX_REPO_FILE_BYTES) {
+            lastReason = `File is larger than ${MAX_REPO_FILE_BYTES / 1024 / 1024} MB`;
+            break;
+          }
+          if (path) {
+            files.push({ path, content: importedFileContent(path, bytes) });
+            copied = true;
+          } else {
+            lastReason = "The file path is outside the selected folder";
+            break;
+          }
+        } catch (error) {
+          lastReason = error instanceof Error ? error.message : "The file download failed";
+        }
+      }
+      if (!copied) failed.push({ path: path || b.path, reason: `${lastReason} (${attempts} download attempt${attempts === 1 ? "" : "s"})` });
+    }
+  }
+  await Promise.all(Array.from({ length: 3 }, worker));
+  files.sort((a, b) => a.path.localeCompare(b.path));
+  failed.sort((a, b) => a.path.localeCompare(b.path));
+  return { files, failed };
+}
+
+/** Full-repository path used by direct imports and mirroring. */
 export async function readGithubRepoFiles({
   owner,
   repo,
@@ -96,103 +182,26 @@ export async function readGithubRepoFiles({
   subpath?: string;
   token?: string;
 }) {
-  const headers: Record<string, string> = {
-    Accept: "application/vnd.github+json",
-    "X-GitHub-Api-Version": "2022-11-28",
-    "User-Agent": "CodeHaven/1.0",
-  };
-  if (token) headers.Authorization = `Bearer ${token}`;
-
-  owner = owner.trim();
-  repo = repo.trim().replace(/\.git$/i, "");
-  subpath = (subpath || "").replace(/^\/+|\/+$/g, "");
-  if (!owner || !repo || owner.includes("..") || repo.includes("..") || owner.includes("/") || repo.includes("/")) {
-    throw new Error("Invalid GitHub repository");
+  const tree = await readGithubRepoTree({ owner, repo, branch, subpath, token });
+  const files: ImportedProjectFile[] = [];
+  const skippedFiles = [...tree.skippedFiles];
+  for (let i = 0; i < tree.blobs.length; i += 30) {
+    const batch = await readGithubBlobBatch({
+      owner,
+      repo,
+      blobs: tree.blobs.slice(i, i + 30),
+      token,
+      stripPrefix: tree.stripPrefix,
+    });
+    files.push(...batch.files);
+    skippedFiles.push(...batch.failed);
   }
-
-  let resolvedBranch = branch?.trim();
-  if (!resolvedBranch) {
-    const mr = await ghFetch(`https://api.github.com/repos/${cleanGithubPathPart(owner)}/${cleanGithubPathPart(repo)}`, headers);
-    if (!mr.ok) {
-      if (mr.status === 404) {
-        const ownerRes = await fetch(
-          `https://api.github.com/users/${cleanGithubPathPart(owner)}`,
-          { headers },
-        ).catch(() => null);
-        if (ownerRes && ownerRes.status === 404) {
-          throw new Error(
-            `GitHub user or org "${owner}" doesn't exist. Check the spelling in the URL (https://github.com/${owner}/${repo}).`,
-          );
-        }
-        if (token) {
-          throw new Error(
-            `Repo ${owner}/${repo} not found. It may be private and not visible to your connected GitHub account. Open the repo on github.com to confirm the exact owner/name, or grant access to that org/repo.`,
-          );
-        }
-        throw new Error(
-          `Repo ${owner}/${repo} not found or is private. Connect GitHub first (Import → Connect GitHub) so private repos become visible.`,
-        );
-      }
-      const body = await mr.text().catch(() => "");
-      throw new Error(friendlyGithubError(mr.status, `Could not read repo ${owner}/${repo}: ${body.slice(0, 160) || mr.statusText}`));
-    }
-    resolvedBranch = (await mr.json()).default_branch || "main";
-  }
-
-  const treeBranch = resolvedBranch || "main";
-  const treeUrl = `https://api.github.com/repos/${cleanGithubPathPart(owner)}/${cleanGithubPathPart(repo)}/git/trees/${cleanGithubPathPart(treeBranch)}?recursive=1`;
-  const tr = await ghFetch(treeUrl, headers);
-  if (!tr.ok) {
-    const body = await tr.text().catch(() => "");
-    throw new Error(friendlyGithubError(tr.status, `Could not read the repo files: ${body.slice(0, 180) || tr.statusText}`));
-  }
-  const tree = await tr.json();
-  if (!tree.tree) throw new Error("Empty repo");
-
-  const blobs: { path: string; sha: string; size: number }[] = tree.tree
-    .filter((n: any) => n.type === "blob")
-    .filter((n: any) => !subpath || n.path.startsWith(subpath + "/") || n.path === subpath)
-    .filter((n: any) => !SKIP_DIR.test("/" + n.path + "/"))
-    .filter((n: any) => ALLOWED.test(n.path))
-    .filter((n: any) => (n.size ?? 0) < 250_000)
-    .slice(0, 600);
-
-  if (blobs.length === 0) throw new Error("No importable text files found in this repo or subfolder");
-
-  const stripPrefix = (p: string) => (subpath ? p.replace(new RegExp(`^${escapeRegExp(subpath)}/?`), "") : p);
-  const files: ImportedFile[] = [];
-  let idx = 0;
-  async function worker() {
-    while (idx < blobs.length) {
-      const i = idx++;
-      const b = blobs[i];
-      try {
-        await sleep(40 + Math.random() * 120);
-        const r = await ghFetch(
-          `https://api.github.com/repos/${cleanGithubPathPart(owner)}/${cleanGithubPathPart(repo)}/git/blobs/${b.sha}`,
-          headers,
-        );
-        if (r.ok) {
-          const j = await r.json();
-          const content =
-            j.encoding === "base64"
-              ? Buffer.from(j.content, "base64").toString("utf8")
-              : String(j.content ?? "");
-          const path = stripPrefix(b.path);
-          if (path) files.push({ path, content });
-        }
-      } catch {}
-    }
-  }
-  await Promise.all(Array.from({ length: 3 }, worker));
   files.sort((a, b) => a.path.localeCompare(b.path));
-
-  return { branch: treeBranch, files };
+  return { branch: tree.branch, files, skippedFiles };
 }
 
-// Fast: fetch only the git tree — no blob contents. Used to bootstrap an import
-// so the user gets redirected to their project instantly and blobs stream in
-// afterwards in client-driven batches.
+// Fast: fetch only the git tree — no blob contents. The browser then requests
+// small batches so one server invocation never holds the whole repository.
 export async function readGithubRepoTree({
   owner,
   repo,
@@ -205,7 +214,7 @@ export async function readGithubRepoTree({
   branch?: string;
   subpath?: string;
   token?: string;
-}): Promise<{ branch: string; blobs: RepoTreeBlob[]; stripPrefix: string }> {
+}): Promise<{ branch: string; blobs: RepoTreeBlob[]; stripPrefix: string; skippedFiles: SkippedImportFile[] }> {
   const headers: Record<string, string> = {
     Accept: "application/vnd.github+json",
     "X-GitHub-Api-Version": "2022-11-28",
@@ -242,66 +251,39 @@ export async function readGithubRepoTree({
     throw new Error(friendlyGithubError(tr.status, `Could not read the repo files: ${body.slice(0, 180) || tr.statusText}`));
   }
   const tree = await tr.json();
-  if (!tree.tree) throw new Error("Empty repo");
-
-  const strip = subpath ? subpath : "";
-  const blobs: RepoTreeBlob[] = tree.tree
-    .filter((n: any) => n.type === "blob")
-    .filter((n: any) => !strip || n.path.startsWith(strip + "/") || n.path === strip)
-    .filter((n: any) => !SKIP_DIR.test("/" + n.path + "/"))
-    .filter((n: any) => ALLOWED.test(n.path))
-    .filter((n: any) => (n.size ?? 0) < 250_000)
-    .slice(0, 600)
-    .map((n: any) => ({ path: n.path as string, sha: n.sha as string, size: (n.size ?? 0) as number }));
-
-  if (blobs.length === 0) throw new Error("No importable text files found in this repo or subfolder");
-  return { branch: treeBranch, blobs, stripPrefix: strip };
-}
-
-export async function readGithubBlobBatch({
-  owner,
-  repo,
-  blobs,
-  token,
-  stripPrefix,
-}: {
-  owner: string;
-  repo: string;
-  blobs: { path: string; sha: string }[];
-  token?: string;
-  stripPrefix?: string;
-}): Promise<ImportedFile[]> {
-  const headers: Record<string, string> = {
-    Accept: "application/vnd.github+json",
-    "X-GitHub-Api-Version": "2022-11-28",
-    "User-Agent": "CodeHaven/1.0",
-  };
-  if (token) headers.Authorization = `Bearer ${token}`;
-  const strip = stripPrefix || "";
-  const stripRe = strip ? new RegExp(`^${escapeRegExp(strip)}/?`) : null;
-  const out: ImportedFile[] = [];
-  let idx = 0;
-  async function worker() {
-    while (idx < blobs.length) {
-      const i = idx++;
-      const b = blobs[i];
-      try {
-        await sleep(40 + Math.random() * 120);
-        const r = await ghFetch(
-          `https://api.github.com/repos/${cleanGithubPathPart(owner)}/${cleanGithubPathPart(repo)}/git/blobs/${b.sha}`,
-          headers,
-        );
-        if (!r.ok) continue;
-        const j = await r.json();
-        const content =
-          j.encoding === "base64"
-            ? Buffer.from(j.content, "base64").toString("utf8")
-            : String(j.content ?? "");
-        const path = stripRe ? b.path.replace(stripRe, "") : b.path;
-        if (path) out.push({ path, content });
-      } catch {}
-    }
+  if (!Array.isArray(tree.tree)) throw new Error("Empty repo");
+  if (tree.truncated) {
+    throw new Error("GitHub could not return the complete file list for this repository. Import a subfolder so no files are missed.");
   }
-  await Promise.all(Array.from({ length: 3 }, worker));
-  return out;
+
+  const stripPrefix = subpath || "";
+  const blobs: RepoTreeBlob[] = [];
+  const skippedFiles: SkippedImportFile[] = [];
+  let totalBytes = 0;
+  for (const node of tree.tree as Array<{ type?: string; path?: string; sha?: string; size?: number }>) {
+    if (node.type !== "blob" || !node.path || !node.sha) continue;
+    if (stripPrefix && node.path !== stripPrefix && !node.path.startsWith(`${stripPrefix}/`)) continue;
+    const path = stripPath(node.path, stripPrefix);
+    const size = Math.max(0, Number(node.size) || 0);
+    if (!safeImportedPath(path)) {
+      skippedFiles.push({ path, reason: "Unsafe file path" });
+      continue;
+    }
+    if (size > MAX_REPO_FILE_BYTES) {
+      skippedFiles.push({ path, reason: `Larger than the ${MAX_REPO_FILE_BYTES / 1024 / 1024} MB per-file limit` });
+      continue;
+    }
+    if (blobs.length >= MAX_REPO_FILES) {
+      skippedFiles.push({ path, reason: `Beyond the ${MAX_REPO_FILES.toLocaleString()}-file import limit` });
+      continue;
+    }
+    if (totalBytes + size > MAX_REPO_TOTAL_BYTES) {
+      skippedFiles.push({ path, reason: `Beyond the ${MAX_REPO_TOTAL_BYTES / 1024 / 1024} MB total import limit` });
+      continue;
+    }
+    blobs.push({ path: node.path, sha: node.sha, size });
+    totalBytes += size;
+  }
+
+  return { branch: treeBranch, blobs, stripPrefix, skippedFiles };
 }
