@@ -97,4 +97,5 @@
 - [ ] Run one small real project effort test after stating its cost; blocked by workspace admission and separate paid-test scope.
 
 - [x] Repair slash-command discovery and agent instructions; declutter editor modes/provider controls. Eight command tests pass; isolated controls verified at 320, 390 and 1280 pixels without paid calls.
-- [ ] Implement website recloning beside ZIP with private login and verification-code requests, visible browser actions, missing-source requests, Cloudflare planning, and approved selected-engine building; awaiting approval of the revised plan. No live browsing or paid calls authorized.
+- [x] Website recloning beside ZIP: private login and verification-code boxes, other-domain approval, visible steps, Yes/No scope, page/asset copy into reclone-reference/, Cloudflare plan then approved selected-engine build. Rules tests and a local practice-login run pass.
+- [ ] One real reclone on a site you own (uses E2B time plus planning/build model usage); awaiting your approval.

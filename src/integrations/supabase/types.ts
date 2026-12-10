@@ -1855,6 +1855,99 @@ export type Database = {
           },
         ]
       }
+      reclone_sessions: {
+        Row: {
+          expires_at: string
+          sandbox_host: string
+          sandbox_id: string
+          sandbox_token: string | null
+          task_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          expires_at: string
+          sandbox_host: string
+          sandbox_id: string
+          sandbox_token?: string | null
+          task_id: string
+        }
+        Update: {
+          expires_at?: string
+          sandbox_host?: string
+          sandbox_id?: string
+          sandbox_token?: string | null
+          task_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "reclone_sessions_task_id_fkey"
+            columns: ["task_id"]
+            isOneToOne: true
+            referencedRelation: "reclone_tasks"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      reclone_tasks: {
+        Row: {
+          brief: string | null
+          created_at: string
+          error: string | null
+          hint: string | null
+          id: string
+          login_fields: NonNullable<Json>
+          login_host: string | null
+          manifest: NonNullable<Json>
+          project_id: string
+          site_url: string
+          status: string
+          steps: NonNullable<Json>
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          brief?: string | null
+          created_at?: string
+          error?: string | null
+          hint?: string | null
+          id?: string
+          login_fields?: NonNullable<Json>
+          login_host?: string | null
+          manifest?: NonNullable<Json>
+          project_id: string
+          site_url: string
+          status?: string
+          steps?: NonNullable<Json>
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          brief?: string | null
+          created_at?: string
+          error?: string | null
+          hint?: string | null
+          id?: string
+          login_fields?: NonNullable<Json>
+          login_host?: string | null
+          manifest?: NonNullable<Json>
+          project_id?: string
+          site_url?: string
+          status?: string
+          steps?: NonNullable<Json>
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "reclone_tasks_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "projects"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       runtime_mcp_connections: {
         Row: {
           encrypted_auth: string

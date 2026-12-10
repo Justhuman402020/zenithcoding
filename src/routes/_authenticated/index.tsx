@@ -32,6 +32,7 @@ import { Plus, Trash2, Code2, LogOut, Globe, ExternalLink, Share2, PanelLeft, Ho
 
 import { X, MessageSquare } from "lucide-react";
 import { ThemePicker } from "@/components/ThemePicker";
+import { RecloneStartDialog } from "@/components/RecloneStartDialog";
 import { AppInstallMenuItem } from "@/components/AppInstall";
 import { formatDistanceToNow } from "date-fns";
 import { ForgeMark } from "@/components/ForgeMark";
@@ -187,6 +188,7 @@ function Dashboard() {
   const [creating, setCreating] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [ghOpen, setGhOpen] = useState(false);
+  const [recloneOpen, setRecloneOpen] = useState(false);
   const [ghUrl, setGhUrl] = useState("");
   const [ghImporting, setGhImporting] = useState(false);
   const [ghProgress, setGhProgress] = useState<string>("");
@@ -887,6 +889,9 @@ function Dashboard() {
                 <button type="button" onClick={() => homeZipRef.current?.click()} className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs text-muted-foreground hover:text-primary hover:bg-accent/40" title="Upload a project ZIP">
                   <PackageOpen className="h-4 w-4" /> ZIP
                 </button>
+                <button type="button" onClick={() => setRecloneOpen(true)} className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs text-muted-foreground hover:text-primary hover:bg-accent/40" title="Reclone a website you own">
+                  <Globe className="h-4 w-4" /> Reclone
+                </button>
                 <button
                   type="button"
                   onClick={() => setGhOpen(true)}
@@ -1330,6 +1335,7 @@ function Dashboard() {
         )}
       </main>
 
+      <RecloneStartDialog open={recloneOpen} onOpenChange={setRecloneOpen} />
       <Dialog open={ghOpen} onOpenChange={(o) => !ghImporting && setGhOpen(o)}>
         <DialogContent className="max-w-lg">
           <DialogHeader>

@@ -22,3 +22,5 @@
 - Build effort is owner-scoped in user_settings, snapshotted in recovery headers before inference, and never applied to Cloudflare planning or unsupported compatibility endpoints; work logs distinguish measured tokens, reported cost, and unknown cost.
 
 - Slash commands share brain-skills parsing and built-in instructions, with saved owner Brain notes taking priority; choosing a command fills the composer instead of sending or granting approval.
+
+- Website reclone (reclone*.ts): one E2B kernel per task keeps the signed-in Playwright browser between calls; its address lives in service-role-only reclone_sessions. Login values and codes go straight to the sandbox and are never stored, logged or sent to a model; only redacted text reaches Cloudflare planning via reclonePlanPrompt.

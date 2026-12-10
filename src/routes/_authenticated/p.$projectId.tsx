@@ -109,6 +109,7 @@ import { Github, Image as ImageIcon, Download, Brain, Timer } from "lucide-react
 import { BuildApprovalHost, requestApproval } from "@/components/BuildApprovalDialog";
 import { BrainPanel } from "@/components/BrainPanel";
 import { EditorBuildControls } from "@/components/EditorBuildControls";
+import { RecloneFlow } from "@/components/RecloneFlow";
 import { commandMode } from "@/lib/brain-skills";
 import { SkillMenu } from "@/components/SkillMenu";
 import { AssetsPanel } from "@/components/AssetsPanel";
@@ -2406,6 +2407,7 @@ function ProjectEditor() {
                   )}
                 </div>
               )}
+              <RecloneFlow projectId={projectId} onPlan={(brief) => deliverMessage(brief, [], "plan")} />
               {importReport && importReport.skipped.length > 0 && (
                 <details className="rounded-lg border border-destructive/40 bg-destructive/5 p-3">
                   <summary className="cursor-pointer text-xs font-medium">{importReport.source} copy report · {importReport.skipped.length} file{importReport.skipped.length === 1 ? "" : "s"} not copied</summary>
