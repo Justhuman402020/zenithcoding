@@ -20,3 +20,5 @@
 - Domain guide: provider detection and step text are pure data in dns-providers.ts, per-record status in domain-records.ts; inspectDomainDns uses only free public DNS. Root domains are steered to www and never get records.
 
 - Build effort is owner-scoped in user_settings, snapshotted in recovery headers before inference, and never applied to Cloudflare planning or unsupported compatibility endpoints; work logs distinguish measured tokens, reported cost, and unknown cost.
+
+- Slash commands share brain-skills parsing and built-in instructions, with saved owner Brain notes taking priority; choosing a command fills the composer instead of sending or granting approval.

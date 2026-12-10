@@ -95,3 +95,5 @@
 
 - [x] Add saved build effort choices, provider-safe request options, recovery snapshots, and work-log token/cost reporting; 14 free tests pass. Claude remains disabled on its unsupported compatibility connection.
 - [ ] Run one small real project effort test after stating its cost; blocked by workspace admission and separate paid-test scope.
+
+- [x] Repair slash-command discovery and agent instructions; declutter editor modes/provider controls. Eight command tests pass; isolated controls verified at 320, 390 and 1280 pixels without paid calls.

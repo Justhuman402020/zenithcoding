@@ -108,6 +108,8 @@ import { injectPreviewAssets } from "@/lib/preview-assets";
 import { Github, Image as ImageIcon, Download, Brain, Timer } from "lucide-react";
 import { BuildApprovalHost, requestApproval } from "@/components/BuildApprovalDialog";
 import { BrainPanel } from "@/components/BrainPanel";
+import { EditorBuildControls } from "@/components/EditorBuildControls";
+import { commandMode } from "@/lib/brain-skills";
 import { SkillMenu } from "@/components/SkillMenu";
 import { AssetsPanel } from "@/components/AssetsPanel";
 import { BackendBadge } from "@/components/BackendBadge";
@@ -1665,6 +1667,7 @@ function ProjectEditor() {
   // Actually hands one message to the agent. Used both for an immediate send
   // and for a message that waited in the queue while Code Haven was busy.
   async function deliverMessage(text: string, atts: Attachment[], requestedMode = modeRef.current) {
+    requestedMode = commandMode(text, requestedMode);
     if (isScrolltideLookup(text)) {
       setScrolltideQuery(text.replace(/scrolltide/ig, "").replace(/\b(find|search|show|templates?)\b/ig, "").trim() || "templates");
       setScrolltideOpen(n => n + 1);
@@ -1729,23 +1732,20 @@ function ProjectEditor() {
     }
   }
 
-  // "/" skill menu: picking a skill sends it straight away.
-  const [skillAutoSend, setSkillAutoSend] = useState(false);
   const [skillMenuOpen, setSkillMenuOpen] = useState(false);
-  useEffect(() => {
-    if (!skillAutoSend) return;
-    setSkillAutoSend(false);
-    void handleSend({ preventDefault() {} } as React.FormEvent);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [skillAutoSend, input]);
+  const [dismissedSlash, setDismissedSlash] = useState<string | null>(null);
   function pickSkill(command: string) {
     const rest = input.replace(/^\s*\/\S*\s*/, "");
-    setInput(`/${command}${rest ? ` ${rest}` : ""}`);
+    const next = `/${command}${rest ? ` ${rest}` : " "}`;
+    setInput(next);
+    const nextMode = commandMode(next, modeRef.current);
+    setMode(nextMode); modeRef.current = nextMode; requestModeRef.current = null;
     setSkillMenuOpen(false);
-    setSkillAutoSend(true);
+    setDismissedSlash(next);
+    inputRef.current?.focus();
   }
   const slashMatch = /^\s*\/([\w-]*)$/.exec(input);
-  const showSkillMenu = skillMenuOpen || !!slashMatch;
+  const showSkillMenu = skillMenuOpen || (!!slashMatch && input !== dismissedSlash);
 
   async function handleSend(e: React.FormEvent) {
     e.preventDefault();
@@ -2822,54 +2822,15 @@ function ProjectEditor() {
                   ))}
                 </div>
               )}
-              <div className="flex items-center gap-1">
-              <div className="grid flex-1 grid-cols-3 gap-1 rounded-lg border border-border p-0.5">
-                {([
-                  { key: "plan" as const, label: "Plan", icon: Lightbulb, hint: "Think, ask questions, propose a plan first" },
-                  { key: "build" as const, label: "Build", icon: HammerIcon, hint: "Build it straight away" },
-                  { key: "image" as const, label: "Image build", icon: ImageIcon, hint: "Use the selected OpenRouter image model" },
-                ]).map((option) => (
-                  <Button
-                    key={option.key}
-                    type="button"
-                    variant="ghost"
-                    aria-pressed={mode === option.key}
-                    title={option.hint}
-                    onClick={() => { setMode(option.key); modeRef.current = option.key; requestModeRef.current = null; }}
-                    className={`h-8 min-w-0 inline-flex items-center justify-center gap-1 rounded-md px-1 text-xs transition-colors ${
-                      mode === option.key
-                        ? "bg-primary/15 text-primary border border-primary/40"
-                        : "hairline-gold text-muted-foreground hover:text-primary"
-                    }`}
-                  >
-                    <option.icon className="h-3 w-3" />
-                    {option.label}
-                  </Button>
-                ))}
-              </div>
-              <Button
-                type="button"
-                variant="ghost"
-                aria-label="Build with ChatGPT"
-                aria-pressed={openaiBuild}
-                title={openaiBuild ? "Builds use your selected OpenAI model (tap to go back to OpenRouter)" : "Use your selected OpenAI model for builds"}
-                onClick={() => { const next = !openaiBuild; setOpenaiBuild(next); openaiBuildRef.current = next; if (next) { setClaudeBuild(false); claudeBuildRef.current = false; window.localStorage.setItem("forge.build.claude", "off"); } window.localStorage.setItem("forge.build.openai", next ? "on" : "off"); toast.success(next ? "Builds now use your selected OpenAI model" : "Builds back on OpenRouter"); }}
-                className={`h-9 shrink-0 rounded-lg px-2 text-xs font-semibold ${openaiBuild ? "bg-primary/15 text-primary border border-primary/40" : "border border-border text-muted-foreground hover:text-primary"}`}
-              >
-                ChatGPT
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                aria-label="Build with Claude"
-                aria-pressed={claudeBuild}
-                title={claudeBuild ? "Builds use your Claude model (tap to go back to OpenRouter)" : "Use your Claude model for builds"}
-                onClick={() => { const next = !claudeBuild; setClaudeBuild(next); claudeBuildRef.current = next; window.localStorage.setItem("forge.build.claude", next ? "on" : "off"); if (next) { setOpenaiBuild(false); openaiBuildRef.current = false; window.localStorage.setItem("forge.build.openai", "off"); } toast.success(next ? "Builds now use your Claude model" : "Builds back on OpenRouter"); }}
-                className={`h-9 shrink-0 rounded-lg px-2 text-xs font-semibold ${claudeBuild ? "bg-primary/15 text-primary border border-primary/40" : "border border-border text-muted-foreground hover:text-primary"}`}
-              >
-                Claude
-              </Button>
-              </div>
+              <EditorBuildControls mode={mode} engine={openaiBuild ? "openai" : claudeBuild ? "claude" : "openrouter"}
+                onModeChange={(next) => { setMode(next); modeRef.current = next; requestModeRef.current = null; }}
+                onEngineChange={(engine) => {
+                  const useOpenAI = engine === "openai", useClaude = engine === "claude";
+                  setOpenaiBuild(useOpenAI); openaiBuildRef.current = useOpenAI;
+                  setClaudeBuild(useClaude); claudeBuildRef.current = useClaude;
+                  window.localStorage.setItem("forge.build.openai", useOpenAI ? "on" : "off");
+                  window.localStorage.setItem("forge.build.claude", useClaude ? "on" : "off");
+                }} />
               {!isStreaming && !remoteWorking && (
                 <details className="text-xs text-muted-foreground"><summary className="cursor-pointer py-1">Suggestions</summary><div className="flex gap-2 overflow-x-auto py-2">
                   {[
@@ -2952,6 +2913,7 @@ function ProjectEditor() {
                       }
                     }}
                     onKeyDown={(e) => {
+                      if (e.key === "Escape") { setSkillMenuOpen(false); setDismissedSlash(input); }
                       if (e.key === "Enter" && !e.shiftKey) {
                         e.preventDefault();
                         handleSend(e as any);
@@ -2969,7 +2931,7 @@ function ProjectEditor() {
                     <Button type="button" size="icon" variant="ghost" className="h-10 w-10 shrink-0" onClick={() => cameraInputRef.current?.click()} title="Take photo or video">
                       <Camera className="h-4 w-4" />
                     </Button>
-                    <Button type="button" size="icon" variant="ghost" className="h-10 w-10 shrink-0 font-mono text-base" onClick={() => setSkillMenuOpen((o) => !o)} title="Brain skills">
+                    <Button type="button" size="icon" variant="ghost" className="h-10 w-10 shrink-0 font-mono text-base" onClick={() => { if (showSkillMenu) { setSkillMenuOpen(false); setDismissedSlash(input); } else { setSkillMenuOpen(true); setDismissedSlash(null); } }} title="Commands" aria-label="Commands" aria-expanded={showSkillMenu}>
                       /
                     </Button>
                     <div className="flex-1" />
