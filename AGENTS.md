@@ -78,3 +78,4 @@ docker compose -f docker-compose.base44.yml ps  # should show healthy
 - Side chat 'Chosen models' mode: owner-saved key+model rows (chat_chosen_models, incl. any Admin AI Models registry key) pinned per chat; a row is saved only after a passing test and routing never falls back.
 
 - Direct build providers use encrypted integration settings and native SDKs, with saved job model/provider winning on resume; new Ollama builds are rejected so chat remains independent of build selection.
+- Morph reuses the agent client with an editing-only OpenRouter model override; this keeps the reasoning selection unchanged.

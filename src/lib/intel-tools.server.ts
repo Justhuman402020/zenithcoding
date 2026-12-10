@@ -5,7 +5,7 @@ import { z } from "zod";
 import type { TraceLogger } from "./trace.server";
 import type { ProjectFileStore } from "./chat-tools.server";
 import { createSerenaSession } from "./serena.server";
-import { morphApply, morphConfigured } from "./morph.server";
+import { morphApply, morphProvider } from "./morph.server";
 import { validateMorphMerge } from "./morph-validate";
 import { isSensitivePath } from "./telemetry-redact";
 import { estimateMorphUsd, spendBlocked, TaskBudget } from "./spend-guard";
@@ -54,7 +54,7 @@ export function createIntelTools(opts: { projectId: string; userId: string; stor
     });
   }
 
-  if (settings.morphEnabled && morphConfigured()) {
+  if (settings.morphEnabled) {
     tools["morph_edit"] = tool({
       description: "Apply a targeted edit to one LARGE existing text file (roughly 200+ lines) with Morph. Send only the changed parts in `update`, using `// ... existing code ...` for unchanged sections. For small files or tiny edits use the normal edit/write tools instead. Independent files can be edited in parallel calls.",
       inputSchema: z.object({ path: z.string(), instruction: z.string().max(600).describe("One sentence in first person: what you are changing"), update: z.string() }),
@@ -68,7 +68,7 @@ export function createIntelTools(opts: { projectId: string; userId: string; stor
         const model = settings.morphModel;
         const estimate = estimateMorphUsd(model, first.content.length + update.length, first.content.length);
         const recorded = settings.limits.maxProjectUsd != null || settings.limits.maxProviderUsd != null
-          ? await (await import("./intel-settings.server")).recordedSpend(opts.userId, opts.projectId, "morph")
+          ? await (await import("./intel-settings.server")).recordedSpend(opts.userId, opts.projectId, morphProvider() === "openrouter" ? "openrouter" : "morph")
           : { project: 0, provider: 0 };
         const blocked = spendBlocked(settings.limits, { task: budget.total, project: recorded.project, provider: recorded.provider }, estimate);
         if (blocked || !budget.reserve(estimate)) return { ok: false, error: blocked ?? "Task spending limit reached.", fallback };
@@ -78,14 +78,14 @@ export function createIntelTools(opts: { projectId: string; userId: string; stor
           let original = first.content;
           for (let attempt = 0; attempt < 2; attempt++) {
             const r = await morphApply({ model, instruction, code: original, update });
-            const usd = r.ok && r.inputTokens != null ? estimateMorphUsd(model, (r.inputTokens ?? 0) * 4, (r.outputTokens ?? 0) * 4) : estimate;
+            const usd = r.ok && r.costUsd != null ? r.costUsd : r.ok && r.inputTokens != null ? estimateMorphUsd(model, (r.inputTokens ?? 0) * 4, (r.outputTokens ?? 0) * 4) : estimate;
             budget.settle(reservedLeft, r.ok ? usd : 0); reservedLeft = 0;
             if (!r.ok) {
-              trace?.log("tool.morph_edit", { status: "error", durationMs: r.durationMs, message: r.error, detail: { provider: "morph", model, fallback: true } });
+              trace?.log("tool.morph_edit", { status: "error", durationMs: r.durationMs, message: r.error, detail: { provider: morphProvider() === "openrouter" ? "openrouter" : "morph", model, fallback: true } });
               return { ok: false, error: r.error, fallback };
             }
             const check = validateMorphMerge(path, original, r.merged);
-            trace?.log("tool.morph_edit", { status: check.ok ? "ok" : "warn", durationMs: r.durationMs, detail: { provider: "morph", model, inputTokens: r.inputTokens, outputTokens: r.outputTokens, costUsd: usd, costSource: "estimated", valid: check.ok } });
+            trace?.log("tool.morph_edit", { status: check.ok ? "ok" : "warn", durationMs: r.durationMs, detail: { provider: r.provider === "openrouter" ? "openrouter" : "morph", model: r.model, inputTokens: r.inputTokens, outputTokens: r.outputTokens, costUsd: usd, costSource: r.costUsd != null ? "provider" : "estimated", valid: check.ok } });
             if (!check.ok) return { ok: false, error: `Morph output rejected: ${check.reason}`, fallback };
             const latest = await opts.store.read(path);
             if (latest.content !== original) {

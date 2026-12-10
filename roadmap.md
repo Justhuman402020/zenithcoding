@@ -89,3 +89,6 @@
 
 - [x] Add OpenAI build key test/activation/catalog/selection beside Claude; replace Ollama build controls and reject new Ollama builds while preserving chat and running-job snapshots; 27 targeted regression tests pass, automatic build OK.
 - [ ] Verify real OpenAI key activation/model selection → approved build: requesting-user sign-in is denied by existing owner admission; needs owner access, an OpenAI API key, and explicit approval for billed inference. No paid model calls made.
+
+- [x] Route Morph through the saved authenticated OpenRouter client; authenticated catalog check accepted both models without inference spend. Retain direct opt-in support, normal-edit fallback, shared-balance spending protection and separate Morph telemetry. No publishing.
+- [ ] Verify a real Morph edit through the preview/checkpoint pipeline; requires a separately scoped paid-edit test. This request verified authentication and availability only, with no paid completion.

@@ -19,9 +19,9 @@ const ROUTER_URL = "https://openrouter.ai/api/v1";
 /** Lists models reachable with a pasted OpenRouter key; also proves the key works. */
 export async function routerModels(apiKey: string) {
   const key = apiKey.trim().replace(/^Bearer\s+/i, "");
-  const auth = await fetch(`${ROUTER_URL}/key`, { headers: { Authorization: `Bearer ${key}` } });
+  const auth = await fetch(`${ROUTER_URL}/key`, { headers: { Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(10_000) });
   if (!auth.ok) return { ok: false as const, error: auth.status === 401 ? "OpenRouter rejected this key" : `OpenRouter ${auth.status}` };
-  const res = await fetch(`${ROUTER_URL}/models`, { headers: { Authorization: `Bearer ${key}` } });
+  const res = await fetch(`${ROUTER_URL}/models`, { headers: { Authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(10_000) });
   if (!res.ok) return { ok: false as const, error: `OpenRouter ${res.status}` };
   const j = (await res.json()) as { data?: Array<Record<string, any>> };
   const models = catalogModels(j.data ?? []);

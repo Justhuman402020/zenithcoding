@@ -46,6 +46,7 @@ export const getIntegrationStatus = createServerFn({ method: "GET" }).middleware
   const { morphConfigured } = await import("./morph.server");
   const { langfuseConfigured } = await import("./telemetry.server");
   const { getIntegrationKey } = await import("./integration-keys.server");
+  const morphReady = await morphConfigured();
   const e2b = !!(await getIntegrationKey("e2b", "apiKey").catch(() => null));
   const last = async (filter: (q: any) => any) => {
     const base = () => filter(context.supabase.from("agent_telemetry_events").select("created_at, error, status").eq("user_id", uid));
@@ -56,7 +57,7 @@ export const getIntegrationStatus = createServerFn({ method: "GET" }).middleware
   };
   return {
     serena: { configured: e2b, note: e2b ? "Runs in your E2B sandbox (no API key needed)." : "Needs the E2B key in Admin → Integrations.", ...(await last((q) => q.like("tool", "serena_%"))) },
-    morph: { configured: morphConfigured(), note: morphConfigured() ? "MORPH_API_KEY saved." : "MORPH_API_KEY not saved.", ...(await last((q) => q.eq("tool", "morph_edit"))) },
+    morph: { configured: morphReady, note: morphReady ? "Uses the saved OpenRouter connection by default; catalog check required before edits. Direct Morph is disabled unless explicitly configured." : "Saved OpenRouter connection unavailable; normal edit tools remain available.", ...(await last((q) => q.eq("tool", "morph_edit"))) },
     langfuse: { configured: langfuseConfigured(), note: langfuseConfigured() ? "Langfuse keys and URL saved." : "Langfuse keys or URL not saved.", ...(await last((q) => q.eq("kind", "model"))) },
   };
 });
