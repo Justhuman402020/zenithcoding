@@ -1,0 +1,1 @@
+ALTER TABLE public.user_settings ADD COLUMN build_efforts jsonb NOT NULL DEFAULT '{"openrouter":"auto","openai":"auto","claude":"auto"}'::jsonb;

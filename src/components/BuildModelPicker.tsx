@@ -5,6 +5,7 @@ import { Input } from "./ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "./ui/dialog";
 import { routerPriceLabel, searchRouterModels, tokenPrice, type RouterModel } from "@/lib/openrouter-catalog";
 
+import { BuildEffortPicker } from "./BuildEffortPicker";
 import { BuildEngineHiTest } from "./BuildEngineHiTest";
 
 export function BuildModelPicker({ kind, models, selected, onSelect, provider }: {
@@ -20,6 +21,7 @@ export function BuildModelPicker({ kind, models, selected, onSelect, provider }:
     <Button variant="outline" className="h-auto min-h-10 w-full justify-start whitespace-normal text-left" onClick={() => setOpen(true)} aria-label={`Choose ${kind} build model`}>
       <span className="min-w-0 break-words">{chosen?.label ?? (selected || "Select manually")}</span>
     </Button>
+    <BuildEffortPicker engine="openrouter" model={selected} parameters={chosen?.supportedParameters ?? []} />
     {chosen && <p className="break-all text-xs text-muted-foreground">{chosen.id} · {routerPriceLabel(chosen.pricing)}</p>}
     <Dialog open={open} onOpenChange={setOpen}><DialogContent className="max-h-[85dvh] w-[calc(100%-2rem)] max-w-2xl overflow-hidden">
       <DialogHeader><DialogTitle>{kind === "image" ? "Image models" : "OpenRouter models"}</DialogTitle><DialogDescription>{items.length} / {models.length} models · Build key</DialogDescription></DialogHeader>

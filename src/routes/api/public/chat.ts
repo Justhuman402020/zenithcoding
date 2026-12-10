@@ -1,3 +1,4 @@
+import { parseEffort, normalizeEfforts, effortSupported, usageSummary } from "@/lib/build-effort";
 import { shouldHandoff, emptyBaton, mergeBaton, batonNote } from "@/lib/neuron-budget";
 import { countCall as countCallSync, preflightAllowed, PREFLIGHT_MAX } from "@/lib/cf-pool-policy";
 import { changedPathsFromStep, completionGate, MAX_GATE_RETRIES, stripThinking, trimCarried } from "@/lib/completion-gate";
@@ -394,6 +395,17 @@ export const Route = createFileRoute("/api/public/chat")({
         // Owner's Claude build switch: Build and Image build go straight to the selected Claude model; never Plan, never a fallback.
         const claudeBuild = !editorAuto && !planMode && directProvider === "claude";
         const openaiBuild = !editorAuto && !planMode && directProvider === "openai";
+        const effortEngine = openaiBuild ? "openai" : claudeBuild ? "claude" : "openrouter";
+        let requestedEffort = parseEffort(request.headers.get("x-forge-effort"));
+        if (!isResume && !request.headers.has("x-forge-effort") && !planMode && !editorAuto) {
+          const { data: prefs, error: prefsError } = await supabase.from("user_settings").select("build_efforts").eq("user_id", userId).maybeSingle();
+          if (prefsError) return fail(503, "Could not load saved effort settings");
+          requestedEffort = normalizeEfforts(prefs?.build_efforts)[effortEngine];
+        }
+        if (planMode || editorAuto || claudeBuild) requestedEffort = "auto";
+        // Persist the chosen effort in every recovery payload before inference.
+        const effortHeaders = new Headers(request.headers);
+        effortHeaders.set("x-forge-effort", requestedEffort);
         let ollamaPick: { ok: true; ref: ModelRef; apiKey: string; baseURL: string } | null = null;
         if (editorAuto) {
           const approvalId = request.headers.get("x-forge-approval");
@@ -463,7 +475,7 @@ export const Route = createFileRoute("/api/public/chat")({
           const { error: savedError } = await supabaseAdmin.from("chat_jobs").update({
             status: "queued", progress: "Build queued on the server",
             build_engine: selection.engine, engine_provider: selected.provider, engine_model: selected.model,
-            resume_payload: { messages: body.messages, headers: recoveryHeaders(request.headers, { engine: selection.engine, ...selected }) } as any,
+            resume_payload: { messages: body.messages, headers: recoveryHeaders(effortHeaders, { engine: selection.engine, ...selected }) } as any,
           }).eq("id", jobId);
           if (savedError) return fail(503, "Could not save the background build. No model work has started.");
           if (scrolltideDraftId) {
@@ -584,6 +596,16 @@ export const Route = createFileRoute("/api/public/chat")({
             "application/json",
           );
         }
+        if (requestedEffort !== "auto") {
+          if (openaiBuild && (!effortSupported("openai", pick.ref.model) || requestedEffort === "max")) return fail(422, "This ChatGPT model does not support the selected effort. Choose Auto or a supported level.");
+          if (!openaiBuild && !claudeBuild) {
+            const { routerModels } = await import("@/lib/workspace-ai.server");
+            const catalog = await routerModels(pick.apiKey);
+            if (!catalog.ok) return fail(424, catalog.error);
+            const entry = catalog.models.find((model) => model.id === pick.ref.model);
+            if (!entry || !effortSupported("openrouter", pick.ref.model, entry.supportedParameters)) return fail(422, "This OpenRouter model does not declare reasoning effort support. Choose Auto.");
+          }
+        }
         trace.log("model.selected", {
           detail: {
             provider: pick.ref.provider,
@@ -599,7 +621,7 @@ export const Route = createFileRoute("/api/public/chat")({
         if (jobId && !planMode) {
           const { error } = await supabaseAdmin.from("chat_jobs").update({
             build_engine: "openrouter", engine_provider: pick.ref.provider, engine_model: pick.ref.model,
-            resume_payload: { messages: compactMessages, headers: recoveryHeaders(request.headers, { engine: "openrouter", provider: pick.ref.provider, model: pick.ref.model }) } as any,
+            resume_payload: { messages: compactMessages, headers: recoveryHeaders(effortHeaders, { engine: "openrouter", provider: pick.ref.provider, model: pick.ref.model }) } as any,
           }).eq("id", jobId);
           if (error) return fail(503, "Could not save the selected build model for background recovery. Please retry.");
         }
@@ -812,6 +834,7 @@ export const Route = createFileRoute("/api/public/chat")({
           if (heartbeat) clearInterval(heartbeat);
         };
         const timeline: string[] = [];
+        timeline.push(`${new Date().toISOString().slice(11, 19)} UTC · Selected reasoning effort: ${requestedEffort}`);
         if (scrolltideDraftId) timeline.push(`${new Date().toISOString().slice(11, 19)} UTC · Approved Scrolltide template restored from saved draft`);
         const setProgress = (text: string) => {
           progressText = text;
@@ -1017,7 +1040,7 @@ export const Route = createFileRoute("/api/public/chat")({
               : undefined;
             const model = current.ref.provider === "build-openai"
               ? (await import("@ai-sdk/openai")).createOpenAI({ apiKey: current.apiKey, baseURL: current.baseURL }).responses(current.ref.model)
-              : createGroqProvider(current.apiKey, current.baseURL, ollamaFetch)(current.ref.model);
+              : createGroqProvider(current.apiKey, current.baseURL, ollamaFetch, requestedEffort)(current.ref.model);
             trace.log("attempt.start", { detail: { attempt, provider: current.ref.provider, model: current.ref.model, carried: carried.length } });
 
             const callStarted = Date.now();
@@ -1025,6 +1048,7 @@ export const Route = createFileRoute("/api/public/chat")({
             const streamStartedAt = Date.now();
             const result = streamText({
               model,
+              ...(current.ref.provider === "build-openai" && requestedEffort !== "auto" && effortSupported("openai", current.ref.model) ? { providerOptions: { openai: { reasoningEffort: requestedEffort } } } : {}),
               system: systemPrompt,
               messages: [...baseMessages, ...trimCarried(carried)],
               tools,
@@ -1117,11 +1141,16 @@ export const Route = createFileRoute("/api/public/chat")({
                 : /aliyuncs\.com|dashscope/i.test(current.baseURL)
                   ? 2_048
                   : maxOutputTokensFor(current.ref),
-              onFinish: async ({ finishReason, usage, providerMetadata }) => {
+              onFinish: async ({ finishReason, totalUsage: usage, steps }) => {
                 finished = true;
                 finalReason = finishReason;
-                const orCost = (providerMetadata as any)?.openrouter?.usage?.cost;
-                trace.log("stream.finish", { durationMs: Date.now() - streamStartedAt, detail: { finishReason, inputTokens: usage?.inputTokens ?? null, outputTokens: usage?.outputTokens ?? null, provider: pick.ref.provider, model: pick.ref.model, section: planMode ? "plan" : needsFileChange ? "build" : "chat", ...(typeof orCost === "number" ? { costUsd: orCost, costSource: "provider" } : {}) } });
+                const costs = steps.map((step) => (step.providerMetadata as any)?.openrouter?.usage?.cost);
+                const orCost = costs.length > 0 && costs.every((cost) => typeof cost === "number" && Number.isFinite(cost)) ? costs.reduce((sum, cost) => sum + cost, 0) : undefined;
+                const measured = { inputTokens: usage?.inputTokens ?? null, outputTokens: usage?.outputTokens ?? null, reasoningTokens: usage?.outputTokenDetails?.reasoningTokens ?? null, effort: requestedEffort, ...(typeof orCost === "number" ? { costUsd: orCost, costSource: "provider" } : {}) };
+                const summary = usageSummary(measured);
+                timeline.push(`${new Date().toISOString().slice(11, 19)} UTC · ${summary}`);
+                trace.log("stream.finish", { message: summary, durationMs: Date.now() - streamStartedAt, detail: { finishReason, ...measured, provider: current.ref.provider, model: current.ref.model, section: planMode ? "plan" : needsFileChange ? "build" : "chat" } });
+                await trace.flush();
               },
               onError: ({ error }) => {
                 failure = errText(error) || "Stream failed";

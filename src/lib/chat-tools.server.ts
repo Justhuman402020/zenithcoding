@@ -7,6 +7,7 @@ import { z } from "zod";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import type { TraceLogger } from "./trace.server";
 import { readAllProjectFiles } from "./project-files";
+import { effortBody, type BuildEffort } from "./build-effort";
 
 export type WriteResult =
   | { ok: true; path: string; bytes: number }
@@ -23,7 +24,7 @@ export function normalizePath(path: string) {
   return path.trim().replace(/^\.{0,2}\/+/, "").replace(/\/+/g, "/");
 }
 
-export function createGroqProvider(apiKey: string, baseURL = "https://api.groq.com/openai/v1", fetchImpl?: typeof fetch) {
+export function createGroqProvider(apiKey: string, baseURL = "https://api.groq.com/openai/v1", fetchImpl?: typeof fetch, effort: BuildEffort = "auto") {
   return createOpenAICompatible({
     name: "groq",
     baseURL,
@@ -31,6 +32,7 @@ export function createGroqProvider(apiKey: string, baseURL = "https://api.groq.c
     ...(fetchImpl ? { fetch: fetchImpl } : {}),
     transformRequestBody: (body) => ({
       ...body,
+      ...effortBody(effort, baseURL),
       messages: Array.isArray(body.messages)
         ? body.messages.map((message: unknown) => {
             if (!message || typeof message !== "object") return message;

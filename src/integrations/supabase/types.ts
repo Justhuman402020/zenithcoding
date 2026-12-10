@@ -2331,17 +2331,20 @@ export type Database = {
       }
       user_settings: {
         Row: {
+          build_efforts: NonNullable<Json>
           theme: string
           updated_at: string
           user_id: string
         }
         ComputedFields: never
         Insert: {
+          build_efforts?: NonNullable<Json>
           theme?: string
           updated_at?: string
           user_id: string
         }
         Update: {
+          build_efforts?: NonNullable<Json>
           theme?: string
           updated_at?: string
           user_id?: string

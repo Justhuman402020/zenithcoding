@@ -92,3 +92,6 @@
 
 - [x] Route Morph through the saved authenticated OpenRouter client; authenticated catalog check accepted both models without inference spend. Retain direct opt-in support, normal-edit fallback, shared-balance spending protection and separate Morph telemetry. No publishing.
 - [ ] Verify a real Morph edit through the preview/checkpoint pipeline; requires a separately scoped paid-edit test. This request verified authentication and availability only, with no paid completion.
+
+- [x] Add saved build effort choices, provider-safe request options, recovery snapshots, and work-log token/cost reporting; 14 free tests pass. Claude remains disabled on its unsupported compatibility connection.
+- [ ] Run one small real project effort test after stating its cost; blocked by workspace admission and separate paid-test scope.

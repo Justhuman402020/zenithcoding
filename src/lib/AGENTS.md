@@ -18,3 +18,5 @@
 - Spending protection rules are pure functions in spend-guard.ts; the import repair loop pauses after the configured minutes without a changed error signature and resumes only on owner Continue.
 - Langfuse telemetry uses OTLP/HTTP JSON at /api/public/otel/v1/traces with x-langfuse-ingestion-version: 4 (langfuse-otel.ts); the legacy ingestion and v1 read endpoints answer 410. Read back via /api/public/v2/observations.
 - Domain guide: provider detection and step text are pure data in dns-providers.ts, per-record status in domain-records.ts; inspectDomainDns uses only free public DNS. Root domains are steered to www and never get records.
+
+- Build effort is owner-scoped in user_settings, snapshotted in recovery headers before inference, and never applied to Cloudflare planning or unsupported compatibility endpoints; work logs distinguish measured tokens, reported cost, and unknown cost.

@@ -5,6 +5,7 @@ import { Input } from "./ui/input";
 import { Button } from "./ui/button";
 import { toast } from "sonner";
 import { RefreshCw } from "lucide-react";
+import { BuildEffortPicker } from "./BuildEffortPicker";
 import { BuildEngineHiTest } from "./BuildEngineHiTest";
 
 /** Claude build key: test (free model list), activate, then pick the build model. */
@@ -32,6 +33,7 @@ export function ClaudeBuildSettings() {
     {state?.error && <p className="text-xs text-destructive">{state.error}</p>}
     {state?.active && <div className="space-y-2">
       <p className="text-xs text-muted-foreground">Build model: <b className="text-foreground">{state.models.find((m) => m.id === state.selected)?.name ?? state.selected ?? "none chosen"}</b>. Turn on the Claude button on the build screen to use it.</p>
+      <BuildEffortPicker engine="claude" model={state.selected ?? ""} />
       <Input aria-label="Search Claude models" placeholder="Search Claude models" value={search} onChange={(e) => setSearch(e.target.value)} className="max-w-sm" />
       <ul className="max-h-72 space-y-1 overflow-y-auto">{shown.map((m) => <li key={m.id} className="flex flex-wrap items-center gap-2 rounded-md border p-2">
         <div className="min-w-0 flex-1 basis-40"><p className="truncate text-sm font-medium">{m.name}</p><p className="truncate text-xs text-muted-foreground">{m.id}</p></div>

@@ -1,0 +1,11 @@
+import { expect, it } from "vitest";
+import { effortBody, effortSupported, normalizeEfforts, parseEffort, usageSummary } from "../src/lib/build-effort";
+import { recoveryHeaders } from "../src/lib/build-recovery";
+it("defaults to Auto without changing current builds", () => { expect(normalizeEfforts(null)).toEqual({ openrouter: "auto", openai: "auto", claude: "auto" }); expect(parseEffort("invalid")).toBe("auto"); });
+it("preserves the chosen effort across recovery", () => { expect(recoveryHeaders(new Headers({ "x-forge-effort": "low" }))["x-forge-effort"]).toBe("low"); });
+it("routes OpenRouter effort without changing model selection", () => { expect(effortBody("high", "https://openrouter.ai/api/v1")).toEqual({ reasoning: { effort: "high" } }); });
+it("never sends OpenRouter effort to Claude or Cloudflare", () => { expect(effortBody("high", "https://api.anthropic.com/v1")).toEqual({}); expect(effortBody("high", "https://api.cloudflare.com/ai/v1")).toEqual({}); });
+it("requires declared OpenRouter reasoning support", () => { expect(effortSupported("openrouter", "any", [])).toBe(false); expect(effortSupported("openrouter", "any", ["reasoning"])).toBe(true); });
+it("keeps unsupported Claude connection disabled", () => { expect(effortSupported("claude", "claude-opus-5-5")).toBe(false); });
+it("gates ChatGPT effort to reasoning models", () => { expect(effortSupported("openai", "gpt-5.1")).toBe(true); expect(effortSupported("openai", "gpt-4.1")).toBe(false); });
+it("reports actual tokens and confirmed cost without inventing missing values", () => { const summary = usageSummary({ inputTokens: 199, outputTokens: 32, costUsd: 0.0001976, costSource: "provider", effort: "low" }); expect(summary).toContain("Input tokens: 199"); expect(summary).toContain("Output tokens: 32"); expect(summary).toContain("$0.000198 (confirmed)"); expect(usageSummary({})).toContain("Cost: not reported by provider"); });
