@@ -14,9 +14,10 @@ Each build provider (OpenRouter, ChatGPT, Claude) gets an ordered list of agents
 - Running work keeps the agent it started on (engine, model and effort are snapshotted, as today).
 - Planning still runs on Cloudflare; only approved builds use the roster.
 
-## 3. Same project, two tasks at once
-- Default: different projects run fully in parallel. In the same project, a second task starts immediately on another agent, but each task records which files it changed, and if both touch the same file the later one re-reads it and retries the change instead of overwriting.
-- (Your answer to the open question may change this.)
+## 3. One task per agent, always
+- An agent never holds two tasks. A second task, in the same project or any other, goes straight to a different free agent and runs at the same time.
+- If two tasks in the same project change the same file, the later one re-reads it and redoes its change instead of overwriting the other's work.
+- Only when every agent of the selected provider is busy does work wait, and it starts on the first agent that frees up.
 
 ## 4. Agents inbox
 - New **Agents** tab in the chat inbox: one card per agent with provider, model, slot number, state, current project/task with its live work log, run time, tokens and cost, and today's totals.
