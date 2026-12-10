@@ -9,5 +9,5 @@ export const testEngineHi = createServerFn({ method: "POST" }).middleware([requi
     const { data: u } = await (context as any).supabase.auth.getUser();
     if (!u.user || !isOwner(u.user)) throw new Error("Not available");
     const { sayHi } = await import("./engine-hi.server");
-    return sayHi(data.engine, data.provider && data.model ? { provider: data.provider, model: data.model } : undefined);
+    return sayHi(data.engine, data.model ? { ...(data.provider ? { provider: data.provider } : {}), model: data.model } : undefined);
   });

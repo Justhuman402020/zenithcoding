@@ -5,8 +5,10 @@ import { Input } from "./ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "./ui/dialog";
 import { routerPriceLabel, searchRouterModels, tokenPrice, type RouterModel } from "@/lib/openrouter-catalog";
 
-export function BuildModelPicker({ kind, models, selected, onSelect }: {
-  kind: "text" | "image"; models: RouterModel[]; selected: string; onSelect: (id: string) => void;
+import { BuildEngineHiTest } from "./BuildEngineHiTest";
+
+export function BuildModelPicker({ kind, models, selected, onSelect, provider }: {
+  provider?: string | undefined; kind: "text" | "image"; models: RouterModel[]; selected: string; onSelect: (id: string) => void;
 }) {
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
@@ -29,6 +31,7 @@ export function BuildModelPicker({ kind, models, selected, onSelect }: {
             <span className="min-w-0 flex-1"><span className="block break-words text-sm">{m.label}</span><span className="block break-all text-xs text-muted-foreground">{m.id}</span><span className="block text-xs text-muted-foreground">{routerPriceLabel(m.pricing)}</span></span>
             {m.vision && <Image className="h-4 w-4 shrink-0 text-primary" aria-label="Accepts image input" />}
           </Button>
+          <BuildEngineHiTest engine="openrouter" provider={provider} model={m.id} />
           <Button size="icon" variant="ghost" className="shrink-0" title={`About ${m.label}`} aria-label={`About ${m.label}`} onClick={() => setAbout(m)}><Info className="h-4 w-4" /></Button>
         </div>)}
         {!items.length && <p className="py-6 text-sm text-muted-foreground">No models found.</p>}

@@ -3,35 +3,25 @@ import { useServerFn } from "@tanstack/react-start";
 import { testEngineHi } from "@/lib/engine-hi.functions";
 import { Button } from "@/components/ui/button";
 
-export function BuildEngineHiTest({ provider, model }: { provider: string | undefined; model: string | undefined }) {
+export function BuildEngineHiTest({ engine, provider, model }: { engine: "openrouter" | "claude" | "openai"; provider?: string | undefined; model: string }) {
   const test = useServerFn(testEngineHi);
   const [testing, setTesting] = useState(false);
-  const [results, setResults] = useState<Array<{ ok: boolean; engine: string; model: string; reply: string; ms: number }>>([]);
+  const [result, setResult] = useState<{ ok: boolean; reply: string; ms: number } | null>(null);
   async function run() {
     setTesting(true);
-    setResults([]);
-    const jobs = [
-      { engine: "OpenRouter", request: test({ data: { engine: "openrouter", provider, model } }) },
-      { engine: "Claude", request: test({ data: { engine: "claude" } }) },
-      { engine: "ChatGPT", request: test({ data: { engine: "openai" } }) },
-    ];
-    const next = await Promise.all(jobs.map(({ engine, request }) => request
-      .then((result) => ({ ...result, engine }))
-      .catch((error: unknown) => ({ ok: false, engine, model: "", reply: error instanceof Error ? error.message : "Failed", ms: 0 }))));
-    setResults(next);
-    setTesting(false);
+    setResult(null);
+    try { setResult(await test({ data: { engine, model, ...(provider ? { provider } : {}) } })); }
+    catch (error: unknown) { setResult({ ok: false, reply: error instanceof Error ? error.message : "Failed", ms: 0 }); }
+    finally { setTesting(false); }
   }
-  return <div className="min-w-0 space-y-2">
-    <Button type="button" variant="outline" size="sm" aria-label="Test all build engines with hi" title="Send hi to OpenRouter, Claude and ChatGPT" disabled={testing} onClick={run}>
+  return <div className="min-w-0 space-y-1">
+    <Button type="button" variant="outline" size="sm" aria-label={`Test ${model} with hi`} title="Send hi to this model using your saved key; provider usage charges apply" disabled={testing} onClick={run}>
       {testing ? "Testing…" : "Test hi"}
     </Button>
-    {results.length > 0 && <div className="space-y-2 rounded-md border border-border p-2 text-xs" aria-live="polite">
-      {results.map((result) => <div key={result.engine} className="min-w-0 break-words">
-        <b className={result.ok ? "text-primary" : "text-destructive"}>{result.ok ? "✓" : "✗"} {result.engine}</b>
-        {result.model && <span className="text-muted-foreground"> · {result.model}{result.ok ? ` · ${(result.ms / 1000).toFixed(1)}s` : ""}</span>}
-        <div className="text-muted-foreground">{result.reply}</div>
-      </div>)}
-      <Button type="button" variant="ghost" size="sm" onClick={() => setResults([])}>Hide</Button>
+    {result && <div className="max-w-64 break-words text-xs" aria-live="polite">
+      <b className={result.ok ? "text-primary" : "text-destructive"}>{result.ok ? "✓" : "✗"}{result.ok ? ` ${(result.ms / 1000).toFixed(1)}s` : ""}</b>
+      <div className="text-muted-foreground">{result.reply}</div>
+      <Button type="button" variant="ghost" size="sm" onClick={() => setResult(null)}>Hide</Button>
     </div>}
   </div>;
 }

@@ -1,5 +1,7 @@
 # src/lib notes
 
+- Model-row greeting tests use the clicked model as a request-only override with the engine's saved credentials; never change build selection or test other engines implicitly.
+
 - Whole-project file reads use readAllProjectFiles (src/lib/project-files.ts) in 500-row pages so imports over 1,000 files reach preview, build checks, export, push and publish without truncation.
 - Cloudflare pool rules live as pure functions in src/lib/cf-pool-policy.ts; chat.ts only calls them, so rules stay unit-testable.
 - Retain every ZIP/GitHub file: source stays text, binary and unknown formats keep exact bytes as data URLs, failed paths are named, and uploads use timed, retried batches (src/lib/zip-upload.ts). Both import types run the same preview repair loop with the manually selected OpenRouter build model and no round cap until clean or stopped. Namespace builds under .code-haven-build/.
