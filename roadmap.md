@@ -97,3 +97,4 @@
 - [ ] Run one small real project effort test after stating its cost; blocked by workspace admission and separate paid-test scope.
 
 - [x] Repair slash-command discovery and agent instructions; declutter editor modes/provider controls. Eight command tests pass; isolated controls verified at 320, 390 and 1280 pixels without paid calls.
+- [ ] Implement website recloning beside ZIP with private login and verification-code requests, visible browser actions, missing-source requests, Cloudflare planning, and approved selected-engine building; awaiting approval of the revised plan. No live browsing or paid calls authorized.

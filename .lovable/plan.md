@@ -16,7 +16,9 @@ Add **Reclone website** beside **ZIP** in the home menu. It opens a dedicated pr
 - Display a private box in the new chat with the detected fields: **Email** or **Username**, **Password**, and **Proceed**. Do not blindly assume every site uses email/password.
 - Send credentials directly to the protected browser task, never as a chat message or model prompt. The agent receives field references and success/failure results, not the values.
 - Password entry is masked. Clear submitted credentials from the form and short-lived task storage after use; no saved-password feature.
-- If login needs a one-time code, ask in a separate private field. CAPTCHA, passkeys, provider approval, and unsupported sign-in flows pause with a truthful explanation and request your intervention; never bypass them.
+- If the website asks for an email, SMS, or authenticator verification code, pause and show a private **Verification code** box with **Proceed** and **Cancel**. Tell you where the website says the code was sent, without inventing that information.
+- Submit the code only to the verified sign-in destination, clear it after use, and confirm the result. An incorrect or expired code asks for a new one; never guess codes, silently resend them, or claim login succeeded before confirmation. Codes never enter chat history, model prompts, screenshots, or telemetry.
+- CAPTCHA, passkeys, provider approval, and unsupported sign-in flows pause with a truthful explanation and request your intervention; never bypass them.
 - Require explicit approval before sending credentials to a different sign-in domain. Never forward them to arbitrary links found on the page.
 
 ## 3. Real browser activity and confirmed login
@@ -35,6 +37,7 @@ Add **Reclone website** beside **ZIP** in the home menu. It opens a dedicated pr
 - Do not purchase, send messages, submit business forms, delete records, or change the source website while exploring. Pause when an interaction's effect is uncertain.
 - Treat the website and downloaded scripts as untrusted material, not instructions to the agent. Never execute downloaded code in Code Haven's server environment.
 - Save a reference pack and sanitized requirements brief before planning. Original backend functionality is listed as work to recreate, not falsely marked as copied.
+- If required source code cannot be recovered through browsing, ask you to provide the relevant code, ZIP, or repository before claiming an exact rebuild. Explain what is missing and let you supply it or approve reconstruction instead; never request source-site secrets as code.
 
 ## 5. Cloudflare plan, then selected-engine build
 - Send the sanitized captured brief to the existing Cloudflare planning pool only. Keep the browser session and login secrets outside its context.
@@ -61,7 +64,7 @@ Add **Reclone website** beside **ZIP** in the home menu. It opens a dedicated pr
 - Use the existing planning, engine snapshot, reservation, recovery, and telemetry infrastructure. Never launch a local browser inside the app's server runtime.
 
 ## Validation and cost approval
-**During implementation:** full TypeScript checking, focused tests with mocked providers, and local fixture/browser checks for login discovery, wrong passwords, one-time codes, secret redaction, account isolation, scope/plan approval gates, stop/recovery, unsafe navigation, and phone/desktop layouts. No live Cloudflare, E2B, or paid-model tests without separate approval.
+**During implementation:** full TypeScript checking, focused tests with mocked providers, and local fixture/browser checks for login discovery, wrong passwords, verification-code pauses, incorrect/expired codes, private resubmission, missing-source requests, secret redaction, account isolation, scope/plan approval gates, stop/recovery, unsafe navigation, and phone/desktop layouts. No live Cloudflare, E2B, or paid-model tests without separate approval.
 
 **After implementation:** propose one small end-to-end run on a site you own: inspect → private login → confirmed access → Yes → capture → Cloudflare plan → approve → selected-engine build → preview. State estimated E2B time, planning allowance/usage, vision calls if needed, and build-model cost before asking for approval. Do not promise free remote browsing; it can incur E2B charges.
 
