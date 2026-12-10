@@ -29,3 +29,19 @@ describe("parallel agents on one project", () => {
     expect(staleWrite(null, "created by agent 2")).toBe(true);
   });
 });
+import { totalsFor, jobUsage, atLimit } from "../src/lib/agent-roster";
+describe("agent usage and limits", () => {
+  const rows = [
+    { agent_id: "a", tokens_in: 100, tokens_out: 50, cost_usd: "0.01", status: "done", request_key: "k1" },
+    { agent_id: "a", tokens_in: 10, tokens_out: 5, cost_usd: 0.002, status: "running", request_key: "k2" },
+    { agent_id: "b", tokens_in: 7, tokens_out: 3, cost_usd: 0, status: "done", request_key: "k3" },
+  ];
+  it("totals only that agent's jobs and counts finished tasks", () => {
+    const t = totalsFor(rows, "a");
+    expect(t.tokens).toBe(165); expect(t.tasks).toBe(1); expect(t.costUsd).toBeCloseTo(0.012);
+  });
+  it("reads the running job's usage", () => expect(jobUsage(rows, "k2").tokens).toBe(15));
+  it("blocks new work only once the limit is reached", () => {
+    expect(atLimit(2, 3)).toBe(false); expect(atLimit(3, 3)).toBe(true); expect(atLimit(9, undefined)).toBe(false);
+  });
+});

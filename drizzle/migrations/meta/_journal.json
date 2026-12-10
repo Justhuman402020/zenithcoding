@@ -309,6 +309,20 @@
       "when": 1796876137875,
       "tag": "0043_agent_queue_project_index",
       "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1796876699149,
+      "tag": "0044_agent_usage_and_limits",
+      "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1796876709799,
+      "tag": "0045_agent_limits_policy_perf",
+      "breakpoints": true
     }
   ]
 }

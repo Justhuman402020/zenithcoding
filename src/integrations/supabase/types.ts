@@ -125,6 +125,28 @@ export type Database = {
         }
         Relationships: []
       }
+      agent_limits: {
+        Row: {
+          engine: string
+          max_working: number
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          engine: string
+          max_working: number
+          updated_at?: string
+          user_id?: string
+        }
+        Update: {
+          engine?: string
+          max_working?: number
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       agent_queue: {
         Row: {
           agent_id: string | null
@@ -706,6 +728,7 @@ export type Database = {
           auto_resumes: number
           build_engine: string | null
           completed_at: string | null
+          cost_usd: number
           created_at: string
           engine_model: string | null
           engine_provider: string | null
@@ -726,6 +749,8 @@ export type Database = {
           rounds: number
           status: string
           steps_done: number
+          tokens_in: number
+          tokens_out: number
           trace_id: string | null
           updated_at: string
           user_id: string
@@ -744,6 +769,7 @@ export type Database = {
           auto_resumes?: number
           build_engine?: string | null
           completed_at?: string | null
+          cost_usd?: number
           created_at?: string
           engine_model?: string | null
           engine_provider?: string | null
@@ -764,6 +790,8 @@ export type Database = {
           rounds?: number
           status?: string
           steps_done?: number
+          tokens_in?: number
+          tokens_out?: number
           trace_id?: string | null
           updated_at?: string
           user_id: string
@@ -781,6 +809,7 @@ export type Database = {
           auto_resumes?: number
           build_engine?: string | null
           completed_at?: string | null
+          cost_usd?: number
           created_at?: string
           engine_model?: string | null
           engine_provider?: string | null
@@ -801,6 +830,8 @@ export type Database = {
           rounds?: number
           status?: string
           steps_done?: number
+          tokens_in?: number
+          tokens_out?: number
           trace_id?: string | null
           updated_at?: string
           user_id?: string
@@ -2644,6 +2675,10 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      add_job_usage: {
+        Args: { _cost: number; _in: number; _job: string; _out: number }
+        Returns: undefined
+      }
       admit_site_ai: {
         Args: {
           _key: string

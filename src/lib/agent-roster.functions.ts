@@ -1,17 +1,22 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
-import { MAX_AGENTS, nextSlot, type AgentEngine } from "./agent-roster";
+import { MAX_AGENTS, nextSlot, totalsFor, jobUsage, type AgentEngine } from "./agent-roster";
 
 const engine = z.enum(["openrouter", "openai", "claude"]);
 const modelId = z.string().min(1).max(200).regex(/^[\w.:/@+-]+$/);
 
 export const listAgents = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
   .handler(async ({ context }) => {
-    const [{ data: agents }, { data: queue }] = await Promise.all([
+    const [{ data: agents }, { data: queue }, { data: limits }] = await Promise.all([
       context.supabase.from("build_agents").select("*").eq("user_id", context.userId).order("engine").order("slot"),
       context.supabase.from("agent_queue").select("id,project_id,engine,prompt,created_at,status").eq("user_id", context.userId).eq("status", "waiting").order("created_at"),
+      context.supabase.from("agent_limits").select("engine,max_working").eq("user_id", context.userId),
     ]);
+    const agentIds = (agents ?? []).map((a) => a.id);
+    const { data: usage } = agentIds.length
+      ? await context.supabase.from("chat_jobs").select("agent_id,tokens_in,tokens_out,cost_usd,status,request_key").eq("user_id", context.userId).in("agent_id", agentIds).limit(5000)
+      : { data: [] as Array<{ agent_id: string | null; tokens_in: number; tokens_out: number; cost_usd: number; status: string; request_key: string }> };
     const keys = (agents ?? []).map((a) => a.current_request_key).filter((k): k is string => Boolean(k));
     const projectIds = [...new Set([...(agents ?? []).map((a) => a.current_project_id), ...(queue ?? []).map((q) => q.project_id)].filter((p): p is string => Boolean(p)))];
     const [{ data: jobs }, { data: projects }] = await Promise.all([
@@ -24,8 +29,10 @@ export const listAgents = createServerFn({ method: "POST" }).middleware([require
         const job = (jobs ?? []).find((j: any) => j.request_key === a.current_request_key);
         return { id: a.id, engine: a.engine as AgentEngine, model: a.model, slot: a.slot, state: a.state, paused_reason: a.paused_reason, last_used_at: a.last_used_at,
           project: a.current_project_id ? { id: a.current_project_id, name: name.get(a.current_project_id) ?? "Project" } : null,
-          job: job ? { id: job.id, prompt: String(job.prompt ?? "").slice(0, 160), progress: job.progress, status: job.status, started: job.created_at, steps: job.steps_done, files: job.files_changed } : null };
+          totals: totalsFor(usage ?? [], a.id),
+          job: job ? { id: job.id, prompt: String(job.prompt ?? "").slice(0, 160), progress: job.progress, status: job.status, started: job.created_at, steps: job.steps_done, files: job.files_changed, ...jobUsage(usage ?? [], job.request_key) } : null };
       }),
+      limits: Object.fromEntries((limits ?? []).map((l) => [l.engine, l.max_working])) as Partial<Record<AgentEngine, number>>,
       queue: (queue ?? []).map((q) => ({ id: q.id, engine: q.engine as AgentEngine, prompt: q.prompt.slice(0, 160), created_at: q.created_at, project: { id: q.project_id, name: name.get(q.project_id) ?? "Project" } })),
     };
   });
@@ -113,4 +120,19 @@ export const queueAgentTask = createServerFn({ method: "POST" }).middleware([req
     const { data: started } = await supabaseAdmin.rpc("dispatch_agent_queue", { _user: context.userId });
     const { data: row } = await supabaseAdmin.from("agent_queue").select("status").eq("request_key", requestKey).maybeSingle();
     return { started: row?.status === "dispatched", dispatched: started ?? 0 };
+  });
+
+export const setAgentLimit = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
+  .inputValidator((d) => z.object({ engine, max: z.number().int().min(1).max(MAX_AGENTS).nullable() }).parse(d))
+  .handler(async ({ data, context }) => {
+    if (data.max == null) {
+      await context.supabase.from("agent_limits").delete().eq("user_id", context.userId).eq("engine", data.engine);
+    } else {
+      const { error } = await context.supabase.from("agent_limits").upsert({ user_id: context.userId, engine: data.engine, max_working: data.max, updated_at: new Date().toISOString() });
+      if (error) throw new Error("Could not save the limit");
+    }
+    // A raised or removed limit may free room for waiting work.
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    await supabaseAdmin.rpc("dispatch_agent_queue", { _user: context.userId });
+    return { ok: true };
   });

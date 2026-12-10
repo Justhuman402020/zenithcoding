@@ -36,3 +36,26 @@ export const STALE_WRITE_ERROR = "Another agent changed this file while you were
 export function staleWrite(seenContent: string | null, currentContent: string | null): boolean {
   return seenContent !== currentContent;
 }
+
+type UsageRow = { agent_id: string | null; tokens_in: number; tokens_out: number; cost_usd: number | string; status: string; request_key: string };
+
+/** Lifetime totals for one agent from its saved jobs. */
+export function totalsFor(rows: UsageRow[], agentId: string) {
+  const mine = rows.filter((r) => r.agent_id === agentId);
+  return {
+    tasks: mine.filter((r) => r.status !== "queued" && r.status !== "running").length,
+    tokens: mine.reduce((n, r) => n + Number(r.tokens_in) + Number(r.tokens_out), 0),
+    costUsd: mine.reduce((n, r) => n + Number(r.cost_usd), 0),
+  };
+}
+
+/** Tokens and cost so far for the running job. */
+export function jobUsage(rows: UsageRow[], requestKey: string) {
+  const r = rows.find((x) => x.request_key === requestKey);
+  return { tokens: r ? Number(r.tokens_in) + Number(r.tokens_out) : 0, costUsd: r ? Number(r.cost_usd) : 0 };
+}
+
+/** Whether a provider already has as many working agents as its limit allows. */
+export function atLimit(working: number, limit: number | undefined) {
+  return limit != null && working >= limit;
+}

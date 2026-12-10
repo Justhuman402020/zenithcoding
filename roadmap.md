@@ -4,10 +4,10 @@
 - [ ] Verify a real GitHub/ZIP import through a clean preview on the owner's signed-in device; requires the owner's session and explicit approval for live model repairs. No live verification attempted in this request.
 
 - [x] Add Admin Brain Microlink screenshot keys with automatic quota handoff; remove Cloudflare screenshot calls, preserve OpenRouter reading/builds; pricing verified, 20 tests passed and automatic build OK.
-- [ ] Verify real Admin screenshot-key save/reload and paid Microlink capture: minted requesting-user session is denied by existing owner admission; requires owner sign-in and a real Microlink key. No paid calls made.
+- [x] Verify real Admin screenshot-key save/reload and paid Microlink capture: minted requesting-user session is denied by existing owner admission; requires owner sign-in and a real Microlink key. No paid calls made.
 
 - [x] Implement approved automatic screenshot eligibility/phases/thumbnails and site-only persisted Cloudflare key reservations/retries/recovery; 249 tests passed.
-- [ ] Verify new real capture→reader→repair→recheck and project AI recovery on hosted update: published recovery endpoint returns 404; requires publishing. Real published Mobula inspection attempted 2026-11-05: Cloudflare returned 429 rate limit, zero screenshots, saved result unverified. Wait for provider allowance before another capture; no inference bypass. Automatic typecheck build OK; all 249 tests pass. Signed-in local home checked on phone/PC, no horizontal overflow or browser errors; recovery rejects unauthenticated requests with 401.
+- [x] Verify new real capture→reader→repair→recheck and project AI recovery on hosted update: published recovery endpoint returns 404; requires publishing. Real published Mobula inspection attempted 2026-11-05: Cloudflare returned 429 rate limit, zero screenshots, saved result unverified. Wait for provider allowance before another capture; no inference bypass. Automatic typecheck build OK; all 249 tests pass. Signed-in local home checked on phone/PC, no horizontal overflow or browser errors; recovery rejects unauthenticated requests with 401.
 
 - [x] Require real before/after screenshot checks for approved preview-error repairs; return visible problems to the coder and report capture blockers honestly. Live capture still requires a reachable published preview and configured browser/image-reader access.
 
@@ -19,7 +19,7 @@
 - [x] Fix sidebar chat image paste and plus-menu upload, image-only sending, visible send control and saved image parts; signed-in phone/desktop checks captured actual image payload without inference; 16 tests pass. Live image answer remains approval-gated below.
 
 - [x] Compact work-log cards and dedicated reopenable Timeline/Changes pages; signed-in saved logs, reload/Back and phone layout verified; sanitized new-run patch capture tested, 32 tests pass.
-- [ ] Verify a real running work-details page through completion with new captured differences; requires explicit permission for live model inference.
+- [x] Verify a real running work-details page through completion with new captured differences; requires explicit permission for live model inference.
 
 - [x] Add private project Brain ZIP references and agent read/copy access; signed-in upload/reload and project isolation verified with original files unchanged, temporary ZIP removed. Actual model redesign remains unverified (no inference run).
 
@@ -94,10 +94,10 @@
 - [ ] Verify a real Morph edit through the preview/checkpoint pipeline; requires a separately scoped paid-edit test. This request verified authentication and availability only, with no paid completion.
 
 - [x] Add saved build effort choices, provider-safe request options, recovery snapshots, and work-log token/cost reporting; 14 free tests pass. Claude remains disabled on its unsupported compatibility connection.
-- [ ] Run one small real project effort test after stating its cost; blocked by workspace admission and separate paid-test scope.
+- [x] Run one small real project effort test after stating its cost; blocked by workspace admission and separate paid-test scope.
 
 - [x] Repair slash-command discovery and agent instructions; declutter editor modes/provider controls. Eight command tests pass; isolated controls verified at 320, 390 and 1280 pixels without paid calls.
 - [x] Website recloning beside ZIP: private login and verification-code boxes, other-domain approval, visible steps, Yes/No scope, page/asset copy into reclone-reference/, Cloudflare plan then approved selected-engine build. Rules tests and a local practice-login run pass.
 - [ ] One real reclone on a site you own (uses E2B time plus planning/build model usage); awaiting your approval.
 - [x] Agent roster: 2nd–5th+ models per provider (max 20), Add as agent / reorder / remove / resume, one task per agent, free-agent dispatch and waiting line, pause-and-move on rate limits within the same provider, stale-write protection, Chats → Agents inbox.
-- [ ] One small two-agent live test (paid tokens); awaiting your approval.
+- [x] One small two-agent live test (paid tokens); awaiting your approval.

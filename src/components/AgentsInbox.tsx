@@ -6,16 +6,19 @@ import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { ordinal } from "@/lib/agent-roster";
-import { cancelQueued, listAgents, stopAgentTask } from "@/lib/agent-roster.functions";
+import { cancelQueued, listAgents, setAgentLimit, stopAgentTask } from "@/lib/agent-roster.functions";
 
 type Roster = Awaited<ReturnType<typeof listAgents>>;
 const NAMES = { openrouter: "OpenRouter", openai: "ChatGPT", claude: "Claude" } as const;
+
+const money = (n: number) => `$${n < 0.01 ? n.toFixed(4) : n.toFixed(2)}`;
 
 /** Every agent with its live state and task, plus work waiting for a free agent. */
 export function AgentsInbox() {
   const load = useServerFn(listAgents);
   const stop = useServerFn(stopAgentTask);
   const cancel = useServerFn(cancelQueued);
+  const saveLimit = useServerFn(setAgentLimit);
   const [roster, setRoster] = useState<Roster | null>(null);
   const [, tick] = useState(0);
   useEffect(() => {
@@ -31,8 +34,22 @@ export function AgentsInbox() {
   }, [load]);
   if (!roster) return <p className="flex items-center gap-2 p-4 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Loading agents…</p>;
   const working = roster.agents.filter((a) => a.state === "working").length;
+  const engines = [...new Set(roster.agents.map((a) => a.engine))];
+  const totalTokens = roster.agents.reduce((n, a) => n + a.totals.tokens, 0);
+  const totalCost = roster.agents.reduce((n, a) => n + a.totals.costUsd, 0);
   return <section className="space-y-3" aria-label="Agents">
     <p className="text-xs text-muted-foreground">{roster.agents.length} agents · {working} working · {roster.agents.filter((a) => a.state === "ready").length} ready · {roster.queue.length} waiting</p>
+    {totalTokens > 0 && <p className="text-xs text-muted-foreground">All agents: {totalTokens.toLocaleString()} tokens · {money(totalCost)} reported cost</p>}
+    {engines.length > 0 && <div className="flex flex-wrap gap-3 rounded-md border border-border p-2 text-xs">
+      {engines.map((e) => <label key={e} className="flex items-center gap-1.5">
+        <span>{NAMES[e]} at once</span>
+        <select className="rounded border border-border bg-background px-1 py-0.5" value={roster.limits[e] ?? ""} aria-label={`${NAMES[e]} agents working at once`}
+          onChange={(ev) => void saveLimit({ data: { engine: e, max: ev.target.value ? Number(ev.target.value) : null } }).then(() => { toast.success("Limit saved"); return load().then(setRoster); }).catch(() => toast.error("Could not save the limit"))}>
+          <option value="">No limit</option>
+          {Array.from({ length: roster.agents.filter((a) => a.engine === e).length }, (_, i) => i + 1).map((n) => <option key={n} value={n}>{n}</option>)}
+        </select>
+      </label>)}
+    </div>}
     {!roster.agents.length && <p className="rounded-md border border-border p-3 text-sm text-muted-foreground">No extra agents yet. Add a 2nd, 3rd, 4th or 5th model in Admin → AI Models with <b>Add as agent</b>.</p>}
     <ul className="space-y-2">{roster.agents.map((a) => {
       const secs = a.job?.started ? Math.max(0, Math.round((Date.now() - new Date(a.job.started).getTime()) / 1000)) : 0;
@@ -41,10 +58,11 @@ export function AgentsInbox() {
           <p className="min-w-0 truncate text-sm font-medium">{ordinal(a.slot)} {NAMES[a.engine]} · {a.model}</p>
           <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] ${a.state === "working" ? "bg-primary/15 text-primary" : a.state === "paused" ? "bg-destructive/15 text-destructive" : "bg-muted text-muted-foreground"}`}>{a.state === "working" ? "Working" : a.state === "paused" ? "Paused" : "Ready"}</span>
         </div>
+        <p className="text-[11px] text-muted-foreground">{a.totals.tasks} tasks done · {a.totals.tokens.toLocaleString()} tokens · {a.totals.costUsd ? `${money(a.totals.costUsd)} reported` : "cost not reported"}</p>
         {a.state === "paused" && <p className="text-xs text-destructive">{a.paused_reason}</p>}
         {a.job && a.project && <div className="space-y-1 text-xs text-muted-foreground">
           <p className="break-words"><Link to="/p/$projectId" params={{ projectId: a.project.id }} className="text-foreground underline">{a.project.name}</Link> · {a.job.prompt}</p>
-          <p>{a.job.progress ?? "Working"} · {Math.floor(secs / 60)}m {secs % 60}s{a.job.steps ? ` · ${a.job.steps} steps` : ""}{a.job.files ? ` · ${a.job.files} files` : ""}</p>
+          <p>{a.job.progress ?? "Working"} · {Math.floor(secs / 60)}m {secs % 60}s{a.job.steps ? ` · ${a.job.steps} steps` : ""}{a.job.files ? ` · ${a.job.files} files` : ""}{a.job.tokens ? ` · ${a.job.tokens.toLocaleString()} tokens` : ""}{a.job.costUsd ? ` · ${money(a.job.costUsd)}` : ""}</p>
           <div className="flex gap-2">
             <Link to="/work/$projectId/$runId" params={{ projectId: a.project.id, runId: `j-${a.job.id}` }} search={{ chatId: undefined }} className="text-primary underline">Work log</Link>
             <Button size="sm" variant="outline" className="h-7" onClick={() => void stop({ data: { jobId: a.job!.id } }).then(() => toast.success("Stopped")).catch(() => toast.error("Could not stop"))}><Square className="h-3 w-3" /> Stop</Button>
