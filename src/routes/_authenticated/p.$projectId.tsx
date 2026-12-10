@@ -110,6 +110,7 @@ import { BuildApprovalHost, requestApproval } from "@/components/BuildApprovalDi
 import { BrainPanel } from "@/components/BrainPanel";
 import { EditorBuildControls } from "@/components/EditorBuildControls";
 import { RecloneFlow } from "@/components/RecloneFlow";
+import { listAgents, queueAgentTask } from "@/lib/agent-roster.functions";
 import { commandMode } from "@/lib/brain-skills";
 import { SkillMenu } from "@/components/SkillMenu";
 import { AssetsPanel } from "@/components/AssetsPanel";
@@ -467,6 +468,8 @@ function ProjectEditor() {
     });
   }, []);
   // Plan first (think + approve) or build straight away.
+  const listAgentsFn = useServerFn(listAgents);
+  const queueAgentTaskFn = useServerFn(queueAgentTask);
   const [mode, setMode] = useState<EditorBuildMode>("build");
   const modeRef = useRef<EditorBuildMode>("build");
   const [openaiBuild, setOpenaiBuild] = useState(false);
@@ -1791,6 +1794,18 @@ function ProjectEditor() {
     // build — line it up and send it the moment Forge is free again.
     // A pause can only hold an existing queue. An empty, stale pause flag must
     // never swallow the next instruction.
+    // Busy with extra agents for this provider: hand the task to the next free agent right away.
+    if (isBusy && !atts.length && modeRef.current === "build" && commandMode(text, "build") === "build") {
+      const agentEngine = openaiBuildRef.current ? "openai" : claudeBuildRef.current ? "claude" : "openrouter";
+      try {
+        const roster = await listAgentsFn();
+        if (roster.agents.filter((a) => a.engine === agentEngine).length >= 2) {
+          const r = await queueAgentTaskFn({ data: { projectId, engine: agentEngine, prompt: text } });
+          toast.success(r.started ? "Started on another free agent — see Chats → Agents" : "All agents are busy — this task is waiting in line (Chats → Agents)");
+          return;
+        }
+      } catch { /* fall back to the normal line below */ }
+    }
     if (isBusy || (queuePaused && queue.length > 0)) {
       setQueue((cur) => [...cur, { id: crypto.randomUUID(), text, attachments: atts, mode: modeRef.current }]);
       return;

@@ -99,3 +99,5 @@
 - [x] Repair slash-command discovery and agent instructions; declutter editor modes/provider controls. Eight command tests pass; isolated controls verified at 320, 390 and 1280 pixels without paid calls.
 - [x] Website recloning beside ZIP: private login and verification-code boxes, other-domain approval, visible steps, Yes/No scope, page/asset copy into reclone-reference/, Cloudflare plan then approved selected-engine build. Rules tests and a local practice-login run pass.
 - [ ] One real reclone on a site you own (uses E2B time plus planning/build model usage); awaiting your approval.
+- [x] Agent roster: 2nd–5th+ models per provider (max 20), Add as agent / reorder / remove / resume, one task per agent, free-agent dispatch and waiting line, pause-and-move on rate limits within the same provider, stale-write protection, Chats → Agents inbox.
+- [ ] One small two-agent live test (paid tokens); awaiting your approval.

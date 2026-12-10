@@ -302,6 +302,13 @@
       "when": 1796875379118,
       "tag": "0042_build_agents",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1796876137875,
+      "tag": "0043_agent_queue_project_index",
+      "breakpoints": true
     }
   ]
 }

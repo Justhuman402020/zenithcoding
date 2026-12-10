@@ -46,7 +46,7 @@ export function AgentsInbox() {
           <p className="break-words"><Link to="/p/$projectId" params={{ projectId: a.project.id }} className="text-foreground underline">{a.project.name}</Link> · {a.job.prompt}</p>
           <p>{a.job.progress ?? "Working"} · {Math.floor(secs / 60)}m {secs % 60}s{a.job.steps ? ` · ${a.job.steps} steps` : ""}{a.job.files ? ` · ${a.job.files} files` : ""}</p>
           <div className="flex gap-2">
-            <Link to="/work/$projectId/$runId" params={{ projectId: a.project.id, runId: `j-${a.job.id}` }} className="text-primary underline">Work log</Link>
+            <Link to="/work/$projectId/$runId" params={{ projectId: a.project.id, runId: `j-${a.job.id}` }} search={{ chatId: undefined }} className="text-primary underline">Work log</Link>
             <Button size="sm" variant="outline" className="h-7" onClick={() => void stop({ data: { jobId: a.job!.id } }).then(() => toast.success("Stopped")).catch(() => toast.error("Could not stop"))}><Square className="h-3 w-3" /> Stop</Button>
           </div>
         </div>}
