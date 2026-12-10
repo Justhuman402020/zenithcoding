@@ -125,6 +125,54 @@ export type Database = {
         }
         Relationships: []
       }
+      agent_queue: {
+        Row: {
+          agent_id: string | null
+          attempt: number
+          created_at: string
+          engine: string
+          id: string
+          project_id: string
+          prompt: string
+          request_key: string
+          status: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          agent_id?: string | null
+          attempt?: number
+          created_at?: string
+          engine: string
+          id?: string
+          project_id: string
+          prompt: string
+          request_key: string
+          status?: string
+          user_id: string
+        }
+        Update: {
+          agent_id?: string | null
+          attempt?: number
+          created_at?: string
+          engine?: string
+          id?: string
+          project_id?: string
+          prompt?: string
+          request_key?: string
+          status?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "agent_queue_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "projects"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       agent_telemetry_events: {
         Row: {
           cost_source: string | null
@@ -562,6 +610,58 @@ export type Database = {
           },
         ]
       }
+      build_agents: {
+        Row: {
+          claimed_at: string | null
+          created_at: string
+          current_project_id: string | null
+          current_request_key: string | null
+          engine: string
+          id: string
+          label: string | null
+          last_used_at: string | null
+          model: string
+          paused_reason: string | null
+          provider_id: string | null
+          slot: number
+          state: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          claimed_at?: string | null
+          created_at?: string
+          current_project_id?: string | null
+          current_request_key?: string | null
+          engine: string
+          id?: string
+          label?: string | null
+          last_used_at?: string | null
+          model: string
+          paused_reason?: string | null
+          provider_id?: string | null
+          slot: number
+          state?: string
+          user_id: string
+        }
+        Update: {
+          claimed_at?: string | null
+          created_at?: string
+          current_project_id?: string | null
+          current_request_key?: string | null
+          engine?: string
+          id?: string
+          label?: string | null
+          last_used_at?: string | null
+          model?: string
+          paused_reason?: string | null
+          provider_id?: string | null
+          slot?: number
+          state?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       chat_chosen_models: {
         Row: {
           created_at: string
@@ -601,6 +701,7 @@ export type Database = {
       }
       chat_jobs: {
         Row: {
+          agent_id: string | null
           assistant_reply: string | null
           auto_resumes: number
           build_engine: string | null
@@ -638,6 +739,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          agent_id?: string | null
           assistant_reply?: string | null
           auto_resumes?: number
           build_engine?: string | null
@@ -674,6 +776,7 @@ export type Database = {
           work_started_at?: string | null
         }
         Update: {
+          agent_id?: string | null
           assistant_reply?: string | null
           auto_resumes?: number
           build_engine?: string | null
@@ -2552,6 +2655,36 @@ export type Database = {
         Returns: string
       }
       arm_job_resume: { Args: Record<PropertyKey, never>; Returns: undefined }
+      claim_build_agent: {
+        Args: {
+          _engine: string
+          _project: string
+          _request_key: string
+          _user: string
+        }
+        Returns: {
+          claimed_at: string | null
+          created_at: string
+          current_project_id: string | null
+          current_request_key: string | null
+          engine: string
+          id: string
+          label: string | null
+          last_used_at: string | null
+          model: string
+          paused_reason: string | null
+          provider_id: string | null
+          slot: number
+          state: string
+          user_id: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "build_agents"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
       claim_scrolltide_draft: {
         Args: { p_id: string; p_key: string; p_project: string; p_user: string }
         Returns: {
@@ -2634,6 +2767,7 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: undefined
       }
+      dispatch_agent_queue: { Args: { _user: string }; Returns: number }
       dispatch_saved_build: { Args: { _job: string }; Returns: number }
       dispatch_site_ai: { Args: { _id: string }; Returns: number }
       get_credit_balance: { Args: { _user: string }; Returns: number }

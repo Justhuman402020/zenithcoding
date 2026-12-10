@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { RefreshCw } from "lucide-react";
 import { BuildEffortPicker } from "./BuildEffortPicker";
 import { BuildEngineHiTest } from "./BuildEngineHiTest";
+import { AddAgentButton, AgentRoster } from "./AgentRoster";
 
 /** OpenAI build key: test (free model list), activate, then pick the build model. */
 export function OpenAIBuildSettings() {
@@ -34,11 +35,13 @@ export function OpenAIBuildSettings() {
     {state?.active && <div className="space-y-2">
       <p className="text-xs text-muted-foreground">Build model: <b className="text-foreground">{state.models.find((m) => m.id === state.selected)?.name ?? state.selected ?? "none chosen"}</b>. API usage is billed by OpenAI separately from ChatGPT subscriptions.</p>
       <BuildEffortPicker engine="openai" model={state.selected ?? ""} />
+      <AgentRoster engine="openai" />
       <Input aria-label="Search OpenAI models" placeholder="Search OpenAI models" value={search} onChange={(e) => setSearch(e.target.value)} className="max-w-sm" />
       <ul className="max-h-72 space-y-1 overflow-y-auto">{shown.map((m) => <li key={m.id} className="flex flex-wrap items-center gap-2 rounded-md border p-2">
         <div className="min-w-0 flex-1 basis-40"><p className="truncate text-sm font-medium">{m.name}</p><p className="truncate text-xs text-muted-foreground">{m.id}</p></div>
         <div className="flex flex-wrap items-start gap-2">
         <BuildEngineHiTest engine="openai" model={m.id} />
+        <AddAgentButton engine="openai" model={m.id} mainModel={state.selected} />
         <Button size="sm" variant={state.selected === m.id ? "default" : "outline"} disabled={busy || state.selected === m.id} onClick={() => run(async () => { await select({ data: { model: m.id } }); setState({ ...state, selected: m.id }); toast.success(`${m.name} selected for OpenAI builds`); })}>{state.selected === m.id ? "Selected" : "Select for build"}</Button>
         </div>
       </li>)}</ul>

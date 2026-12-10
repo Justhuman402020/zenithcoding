@@ -7,9 +7,10 @@ import { routerPriceLabel, searchRouterModels, tokenPrice, type RouterModel } fr
 
 import { BuildEffortPicker } from "./BuildEffortPicker";
 import { BuildEngineHiTest } from "./BuildEngineHiTest";
+import { AddAgentButton } from "./AgentRoster";
 
-export function BuildModelPicker({ kind, models, selected, onSelect, provider }: {
-  provider?: string | undefined; kind: "text" | "image"; models: RouterModel[]; selected: string; onSelect: (id: string) => void;
+export function BuildModelPicker({ kind, models, selected, onSelect, provider, mainModel }: {
+  provider?: string | undefined; mainModel?: string | null | undefined; kind: "text" | "image"; models: RouterModel[]; selected: string; onSelect: (id: string) => void;
 }) {
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
@@ -34,6 +35,7 @@ export function BuildModelPicker({ kind, models, selected, onSelect, provider }:
             {m.vision && <Image className="h-4 w-4 shrink-0 text-primary" aria-label="Accepts image input" />}
           </Button>
           <BuildEngineHiTest engine="openrouter" provider={provider} model={m.id} />
+          {kind === "text" && <AddAgentButton engine="openrouter" model={m.id} providerId={provider} mainModel={mainModel} />}
           <Button size="icon" variant="ghost" className="shrink-0" title={`About ${m.label}`} aria-label={`About ${m.label}`} onClick={() => setAbout(m)}><Info className="h-4 w-4" /></Button>
         </div>)}
         {!items.length && <p className="py-6 text-sm text-muted-foreground">No models found.</p>}

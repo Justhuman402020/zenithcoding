@@ -9,6 +9,7 @@ import { BuildModelPicker } from "./BuildModelPicker";
 import { RefreshCw } from "lucide-react";
 import { ClaudeBuildSettings } from "./ClaudeBuildSettings";
 import { OpenAIBuildSettings } from "./OpenAIBuildSettings";
+import { AgentRoster, AgentRosterProvider } from "./AgentRoster";
 export function BuildEngineSettings({ rows, providers }: { rows: Awaited<ReturnType<typeof getModelBoard>>["rows"]; providers: Awaited<ReturnType<typeof getModelBoard>>["providers"] }) {
   const load = useServerFn(getWorkspaceAI);
   const save = useServerFn(saveWorkspaceAI);
@@ -27,7 +28,7 @@ export function BuildEngineSettings({ rows, providers }: { rows: Awaited<ReturnT
   // Build models come only from the key pasted here, not Admin's OpenRouter providers.
   if (!settings) return null;
   function pick(value: string) { const [provider, ...model] = value.split("|"); return provider && model.length ? { provider, model: model.join("|") } : null; }
-  return <section className="space-y-4 border-y py-5"><h2 className="font-semibold">Build engine</h2>
+  return <AgentRosterProvider><section className="space-y-4 border-y py-5"><h2 className="font-semibold">Build engine</h2>
     <div className="flex gap-2">{(["openrouter", "cloudflare"] as const).map((engine) => <Button key={engine} variant={settings.engine === engine ? "default" : "outline"} onClick={() => setSettings({ ...settings, engine })}>{engine === "openrouter" ? "OpenRouter" : "Cloudflare pool"}</Button>)}</div>
     <div className="space-y-2"><span className="text-sm">OpenRouter build key {router?.active ? <b className="text-primary">· active ({router.models.length} models)</b> : "· not active"}</span>
       <div className="flex flex-wrap gap-2"><Input type="password" autoComplete="off" placeholder="sk-or-v1-..." value={pasted} onChange={(e) => { setPasted(e.target.value); setTested(null); }} className="max-w-sm" />
@@ -36,11 +37,12 @@ export function BuildEngineSettings({ rows, providers }: { rows: Awaited<ReturnT
       {router?.error && <p className="text-xs text-destructive">{router.error}</p>}</div>
     <Button variant="ghost" size="sm" disabled={busy || !router?.active} onClick={async () => { setBusy(true); try { setRouter(await loadModels()); } catch { toast.error("Could not refresh OpenRouter models"); } finally { setBusy(false); } }}><RefreshCw className="mr-2 h-4 w-4" />Refresh models</Button>
     <div className="flex flex-col items-start gap-3 sm:flex-row">
-      <div className="grid min-w-0 flex-1 gap-3 sm:grid-cols-2">{(["text", "image"] as const).map((kind) => <BuildModelPicker key={kind} kind={kind} models={router?.models ?? []} provider={router?.provider} selected={settings[kind]?.model ?? ""} onSelect={(model) => { if (router) setSettings({ ...settings, [kind]: pick(`${router.provider}|${model}`) }); }} />)}</div>
+      <div className="grid min-w-0 flex-1 gap-3 sm:grid-cols-2">{(["text", "image"] as const).map((kind) => <BuildModelPicker key={kind} kind={kind} models={router?.models ?? []} provider={router?.provider} selected={settings[kind]?.model ?? ""} mainModel={settings.text?.model ?? null} onSelect={(model) => { if (router) setSettings({ ...settings, [kind]: pick(`${router.provider}|${model}`) }); }} />)}</div>
     </div>
+    <AgentRoster engine="openrouter" />
     <div className="grid gap-5 lg:grid-cols-2"><ClaudeBuildSettings /><OpenAIBuildSettings /></div>
     <label className="flex flex-wrap items-center gap-3 text-sm">Chat helper<select aria-label="Chat engine" className="border rounded-md bg-background p-2" value={settings.chatEngine} onChange={(e) => setSettings({ ...settings, chatEngine: e.target.value })}><option value="openrouter">OpenRouter</option><option value="ollama">Previous Ollama setup</option><option value="chosen">Chosen models</option></select></label>
     <Button disabled={busy} onClick={async () => { setBusy(true); try { await save({ data: { ...settings, chatEngine: settings.chatEngine as "openrouter" | "ollama" | "chosen" } }); toast.success("Saved for new builds"); } catch (e: any) { toast.error(e.message); } finally { setBusy(false); } }}>Save</Button>
     <p className="text-xs text-muted-foreground">Planning: Cloudflare only. Running builds keep their starting engine.</p>
-  </section>;
+  </section></AgentRosterProvider>;
 }

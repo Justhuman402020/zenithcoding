@@ -6,9 +6,11 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { createChat, deleteChat, listChats, renameChat } from "@/lib/assistant.functions";
+import { AgentsInbox } from "@/components/AgentsInbox";
 
 export const Route = createFileRoute("/_authenticated/chats/")({
   head: () => ({ meta: [{ title: "Chats — Code Haven" }, { name: "description", content: "Talk with your Code Haven helper about any project." }, { property: "og:title", content: "Chats — Code Haven" }, { property: "og:description", content: "Talk with your Code Haven helper about any project." }, { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" }] }),
+  validateSearch: (search: Record<string, unknown>): { view?: "agents" } => (search["view"] === "agents" ? { view: "agents" } : {}),
   component: ChatsPage,
 });
 
@@ -26,6 +28,7 @@ function ChatsPage() {
   const remove = useServerFn(deleteChat);
   const rename = useServerFn(renameChat);
   const navigate = useNavigate();
+  const { view } = Route.useSearch();
   const [chats, setChats] = useState<Awaited<ReturnType<typeof list>>>([]);
   const [q, setQ] = useState("");
   const [searching, setSearching] = useState(false);
@@ -40,8 +43,13 @@ function ChatsPage() {
           <h1 className="text-4xl font-bold">Chats</h1>
           <Button variant="outline" size="icon" className="rounded-full h-11 w-11" onClick={() => setSearching((s) => !s)} aria-label="Search chats"><Search className="h-5 w-5" /></Button>
         </div>
-        {searching && <Input autoFocus className="mt-4" placeholder="Search chats…" value={q} onChange={(e) => setQ(e.target.value)} />}
-        <div className="mt-6 space-y-5">
+        <div className="mt-4 inline-flex rounded-full border p-1 text-sm" role="tablist">
+          <Link to="/chats" search={{}} role="tab" aria-selected={view !== "agents"} className={`rounded-full px-4 py-1 ${view !== "agents" ? "bg-primary text-primary-foreground" : "text-muted-foreground"}`}>Chats</Link>
+          <Link to="/chats" search={{ view: "agents" }} role="tab" aria-selected={view === "agents"} className={`rounded-full px-4 py-1 ${view === "agents" ? "bg-primary text-primary-foreground" : "text-muted-foreground"}`}>Agents</Link>
+        </div>
+        {view === "agents" && <div className="mt-5"><AgentsInbox /></div>}
+        {view !== "agents" && searching && <Input autoFocus className="mt-4" placeholder="Search chats…" value={q} onChange={(e) => setQ(e.target.value)} />}
+        <div className={`mt-6 space-y-5 ${view === "agents" ? "hidden" : ""}`}>
           {shown.length === 0 && <p className="text-muted-foreground text-sm">No chats yet. Tap New chat to start.</p>}
           {shown.map((c) => (
             <div key={c.id} className="flex items-start justify-between gap-3">

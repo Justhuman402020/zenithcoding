@@ -3,6 +3,7 @@
 // the regression test with an in-memory store and a fake Groq server.
 
 import { tool } from "ai";
+import { staleWrite, STALE_WRITE_ERROR } from "./agent-roster";
 import { z } from "zod";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import type { TraceLogger } from "./trace.server";
@@ -54,6 +55,8 @@ export function createSupabaseFileStore(
   projectId: string,
   userId: string,
 ): ProjectFileStore {
+  // Content this task last saw per file, so a parallel agent's change is never overwritten blindly.
+  const seen = new Map<string, string | null>();
   return {
     async list() {
       const data = await readAllProjectFiles<{ path: string }>(supabase, projectId, "path");
@@ -67,10 +70,18 @@ export function createSupabaseFileStore(
         .eq("path", path)
         .maybeSingle();
       if (error) return { error: error.message };
-      if (!data) return { error: "not found" };
+      if (!data) { seen.set(path, null); return { error: "not found" }; }
+      seen.set(path, data.content);
       return { content: data.content };
     },
     async write(path, content) {
+      if (seen.has(path)) {
+        const { data: current } = await supabase.from("files").select("content").eq("project_id", projectId).eq("path", path).maybeSingle();
+        if (staleWrite(seen.get(path) ?? null, current ? current.content : null)) {
+          seen.delete(path);
+          return { ok: false, path, error: STALE_WRITE_ERROR };
+        }
+      }
       const { error } = await supabase
         .from("files")
         .upsert({ project_id: projectId, user_id: userId, path, content }, { onConflict: "project_id,path" });
@@ -83,6 +94,7 @@ export function createSupabaseFileStore(
         .maybeSingle();
       if (verifyError) return { ok: false, path, error: verifyError.message };
       if (!saved || saved.content !== content) return { ok: false, path, error: "File write did not persist" };
+      seen.set(path, content);
       return { ok: true, path, bytes: content.length };
     },
     async remove(path) {

@@ -415,6 +415,36 @@ export const Route = createFileRoute("/api/public/chat")({
         }
         const engineRef = existingJob?.engine_provider && existingJob.engine_model ? { provider: existingJob.engine_provider, model: existingJob.engine_model } : selection.ref;
         if (jobId) await supabaseAdmin.from("chat_jobs").update({ build_engine: selection.engine, engine_provider: engineRef?.provider ?? null, engine_model: engineRef?.model ?? null, status: "running" }).eq("id", jobId);
+        // One task per agent: a build takes the lowest free slot of its provider; when all are busy it waits in line.
+        const { agentEngineFor } = await import("@/lib/agent-roster");
+        const agentEngine = agentEngineFor({ planMode, editorAuto, imageBuild, openaiBuild, claudeBuild, ollamaBuild });
+        let agent: { id: string; model: string; provider_id: string | null; slot: number } | null = null;
+        if (agentEngine && jobId && !existingJob?.engine_model) {
+          const headerAgent = isResume ? request.headers.get("x-forge-agent") : null;
+          if (headerAgent) {
+            const { data: a } = await supabaseAdmin.from("build_agents").select("id,model,provider_id,slot").eq("id", headerAgent).eq("user_id", userId).eq("current_request_key", requestKey).maybeSingle();
+            agent = a ?? null;
+          } else {
+            const { count } = await supabaseAdmin.from("build_agents").select("id", { count: "exact", head: true }).eq("user_id", userId).eq("engine", agentEngine);
+            if (count) {
+              const { data: a } = await supabaseAdmin.rpc("claim_build_agent", { _user: userId, _engine: agentEngine, _request_key: requestKey, _project: projectId });
+              agent = a?.id ? a : null;
+              if (!agent) {
+                await supabaseAdmin.from("chat_jobs").delete().eq("id", jobId);
+                await supabaseAdmin.from("agent_queue").upsert({ user_id: userId, project_id: projectId, engine: agentEngine, request_key: requestKey, prompt: lastUserText }, { onConflict: "request_key" });
+                const { count: waiting } = await supabaseAdmin.from("agent_queue").select("id", { count: "exact", head: true }).eq("user_id", userId).eq("engine", agentEngine).eq("status", "waiting");
+                await trace.flush();
+                return createUIMessageStreamResponse({ stream: createUIMessageStream({ execute: ({ writer }) => {
+                  const id = crypto.randomUUID();
+                  writer.write({ type: "text-start", id });
+                  writer.write({ type: "text-delta", id, delta: `All your ${agentEngine === "openai" ? "ChatGPT" : agentEngine === "claude" ? "Claude" : "OpenRouter"} agents are busy. This task is #${waiting ?? 1} in line and starts on the first agent that frees up — see Chats → Agents.` });
+                  writer.write({ type: "text-end", id });
+                } }), headers: { ...traceHeaders } });
+              }
+            }
+          }
+          if (agent) await supabaseAdmin.from("chat_jobs").update({ agent_id: agent.id }).eq("id", jobId);
+        }
         const poolPositions = new Map<string, number>();
         let chain: ModelRef[] = [];
         let runCap: number | null = null;
@@ -435,7 +465,7 @@ export const Route = createFileRoute("/api/public/chat")({
           if (!chain.length) return fail(424, JSON.stringify({ error: "pool_empty", message: `No saved Cloudflare key from #${from} onward.` }), "application/json");
         } else if (openaiBuild) {
           const { loadOpenAIBuild } = await import("@/lib/openai-build.server");
-          const cb = await loadOpenAIBuild(isResume ? existingJob?.engine_model ?? undefined : undefined);
+          const cb = await loadOpenAIBuild(existingJob?.engine_model ?? agent?.model ?? undefined);
           if (!cb.ok) return fail(424, JSON.stringify({ error: "openai_unavailable", message: cb.message }), "application/json");
           (providerRegistry as any[]).push({ id: cb.providerId, label: "OpenAI (Build key)", envKey: "", baseURL: cb.baseURL, docs: "", models: [] });
           (providerKeys as Record<string, string>)[cb.providerId] = cb.apiKey;
@@ -443,7 +473,7 @@ export const Route = createFileRoute("/api/public/chat")({
           chain = [ollamaPick.ref];
         } else if (claudeBuild) {
           const { loadClaudeBuild } = await import("@/lib/claude-build.server");
-          const cb = await loadClaudeBuild(isResume ? existingJob?.engine_model ?? undefined : undefined);
+          const cb = await loadClaudeBuild(existingJob?.engine_model ?? agent?.model ?? undefined);
           if (!cb.ok) return fail(424, JSON.stringify({ error: "claude_unavailable", message: cb.message }), "application/json");
           (providerRegistry as any[]).push({ id: cb.providerId, label: "Claude (Build key)", envKey: "", baseURL: cb.baseURL, docs: "", models: [] });
           (providerKeys as Record<string, string>)[cb.providerId] = cb.apiKey;
@@ -461,7 +491,8 @@ export const Route = createFileRoute("/api/public/chat")({
           const { withoutCloudflare } = await import("@/lib/cf-pool-routing");
           const allowed = new Set(withoutCloudflare(providerRegistry).map((p) => p.id));
           const manual = requestedRef && providerRegistry.some((p) => p.id === requestedRef.provider && /^https:\/\/openrouter\.ai\/api\/v1/.test(p.baseURL)) ? requestedRef : null;
-          const locked = existingJob?.engine_provider ? engineRef : hasImages ? selection.ref : manual ?? engineRef;
+          const agentRef = agent ? { provider: agent.provider_id ?? engineRef?.provider ?? "", model: agent.model } : null;
+          const locked = existingJob?.engine_provider ? engineRef : hasImages ? selection.ref : agentRef ?? manual ?? engineRef;
           if (!locked || !allowed.has(locked.provider) || !providerRegistry.some((p) => p.id === locked.provider && /^https:\/\/openrouter\.ai\/api\/v1/.test(p.baseURL))) return fail(424, "Select your OpenRouter text/image model in AI Models first.");
           if (!locked) return fail(424, JSON.stringify({ error: "model_unavailable", message: "The Cloudflare pool is off and no non-Cloudflare coding model is selected. Pick one in Admin → Models, or turn the pool on." }), "application/json");
           chain = [locked];
