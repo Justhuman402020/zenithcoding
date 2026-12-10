@@ -1179,7 +1179,8 @@ export const Route = createFileRoute("/api/public/chat")({
                 const orCost = costs.length > 0 && costs.every((cost) => typeof cost === "number" && Number.isFinite(cost)) ? costs.reduce((sum, cost) => sum + cost, 0) : undefined;
                 const measured = { inputTokens: usage?.inputTokens ?? null, outputTokens: usage?.outputTokens ?? null, reasoningTokens: usage?.outputTokenDetails?.reasoningTokens ?? null, effort: requestedEffort, ...(typeof orCost === "number" ? { costUsd: orCost, costSource: "provider" } : {}) };
                 const summary = usageSummary(measured);
-                if (jobId) await supabaseAdmin.rpc("add_job_usage", { _job: jobId, _in: measured.inputTokens ?? 0, _out: measured.outputTokens ?? 0, _cost: typeof orCost === "number" ? orCost : 0 }).then(() => {}, () => {});
+                const stepIn = steps.reduce((n, st) => n + (st.usage?.inputTokens ?? 0), 0), stepOut = steps.reduce((n, st) => n + (st.usage?.outputTokens ?? 0), 0);
+                if (jobId) await supabaseAdmin.rpc("add_job_usage", { _job: jobId, _in: measured.inputTokens || stepIn, _out: measured.outputTokens || stepOut, _cost: typeof orCost === "number" ? orCost : 0 }).then(() => {}, () => {});
                 timeline.push(`${new Date().toISOString().slice(11, 19)} UTC · ${summary}`);
                 trace.log("stream.finish", { message: summary, durationMs: Date.now() - streamStartedAt, detail: { finishReason, ...measured, provider: current.ref.provider, model: current.ref.model, section: planMode ? "plan" : needsFileChange ? "build" : "chat" } });
                 await trace.flush();

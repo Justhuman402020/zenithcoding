@@ -31,6 +31,8 @@ export function createGroqProvider(apiKey: string, baseURL = "https://api.groq.c
     baseURL,
     headers: { Authorization: `Bearer ${apiKey}` },
     ...(fetchImpl ? { fetch: fetchImpl } : {}),
+    // Anthropic's compatible endpoint only reports tokens when asked; agent cards show them.
+    ...(/anthropic\.com/i.test(baseURL) ? { includeUsage: true } : {}),
     transformRequestBody: (body) => ({
       ...body,
       ...effortBody(effort, baseURL),

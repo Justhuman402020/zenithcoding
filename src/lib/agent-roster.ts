@@ -1,8 +1,7 @@
 // Pure rules for the build-agent roster: slot names, which requests use an
-// agent, the 20-agent limit and which failures pause an agent.
+// agent, agents are unlimited, and which failures pause an agent.
 export type AgentEngine = "openrouter" | "openai" | "claude";
 export type AgentState = "ready" | "working" | "paused";
-export const MAX_AGENTS = 20;
 
 export function ordinal(n: number): string {
   const s = ["th", "st", "nd", "rd"], v = n % 100;
@@ -15,9 +14,8 @@ export function agentEngineFor(r: { planMode: boolean; editorAuto: boolean; imag
   return r.openaiBuild ? "openai" : r.claudeBuild ? "claude" : "openrouter";
 }
 
-/** Next free slot number for an engine, or null when the total limit is reached. */
-export function nextSlot(agents: Array<{ engine: AgentEngine; slot: number }>, engine: AgentEngine): number | null {
-  if (agents.length >= MAX_AGENTS) return null;
+/** Next slot number for an engine; there is no limit on how many agents you add. */
+export function nextSlot(agents: Array<{ engine: AgentEngine; slot: number }>, engine: AgentEngine): number {
   return Math.max(0, ...agents.filter((a) => a.engine === engine).map((a) => a.slot)) + 1;
 }
 

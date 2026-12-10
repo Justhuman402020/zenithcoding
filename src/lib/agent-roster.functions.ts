@@ -1,7 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
-import { MAX_AGENTS, nextSlot, totalsFor, jobUsage, type AgentEngine } from "./agent-roster";
+import { nextSlot, totalsFor, jobUsage, type AgentEngine } from "./agent-roster";
 
 const engine = z.enum(["openrouter", "openai", "claude"]);
 const modelId = z.string().min(1).max(200).regex(/^[\w.:/@+-]+$/);
@@ -49,7 +49,6 @@ export const addAgent = createServerFn({ method: "POST" }).middleware([requireSu
       all.push({ engine: data.engine, slot: 1 });
     }
     const slot = nextSlot(all, data.engine);
-    if (slot == null) throw new Error(`You can have at most ${MAX_AGENTS} agents.`);
     inserts.push({ engine: data.engine, model: data.model, provider_id: data.providerId ?? null, slot, user_id: context.userId });
     const { error } = await context.supabase.from("build_agents").insert(inserts);
     if (error) throw new Error("Could not add that agent");
@@ -123,7 +122,7 @@ export const queueAgentTask = createServerFn({ method: "POST" }).middleware([req
   });
 
 export const setAgentLimit = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
-  .inputValidator((d) => z.object({ engine, max: z.number().int().min(1).max(MAX_AGENTS).nullable() }).parse(d))
+  .inputValidator((d) => z.object({ engine, max: z.number().int().min(1).max(10000).nullable() }).parse(d))
   .handler(async ({ data, context }) => {
     if (data.max == null) {
       await context.supabase.from("agent_limits").delete().eq("user_id", context.userId).eq("engine", data.engine);

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { agentEngineFor, nextSlot, ordinal, pausesAgent, MAX_AGENTS } from "../src/lib/agent-roster";
+import { agentEngineFor, nextSlot, ordinal, pausesAgent } from "../src/lib/agent-roster";
 const base = { planMode: false, editorAuto: false, imageBuild: false, openaiBuild: false, claudeBuild: false, ollamaBuild: false };
 describe("agent roster", () => {
   it("names slots 1st..5th", () => expect([1, 2, 3, 4, 5, 11, 22].map(ordinal)).toEqual(["1st", "2nd", "3rd", "4th", "5th", "11th", "22nd"]));
@@ -10,10 +10,10 @@ describe("agent roster", () => {
     expect(agentEngineFor({ ...base, planMode: true })).toBeNull();
     expect(agentEngineFor({ ...base, editorAuto: true })).toBeNull();
   });
-  it("adds the next slot per provider and stops at 20 agents", () => {
+  it("adds the next slot per provider and never runs out of agents", () => {
     expect(nextSlot([{ engine: "openai", slot: 1 }, { engine: "openai", slot: 2 }, { engine: "claude", slot: 1 }], "openai")).toBe(3);
     expect(nextSlot([], "claude")).toBe(1);
-    expect(nextSlot(Array.from({ length: MAX_AGENTS }, (_, i) => ({ engine: "openrouter" as const, slot: i + 1 })), "claude")).toBeNull();
+    expect(nextSlot(Array.from({ length: 500 }, (_, i) => ({ engine: "claude" as const, slot: i + 1 })), "claude")).toBe(501);
   });
   it("pauses on rate limits and credit errors only", () => {
     expect(pausesAgent("OpenRouter 429 Too Many Requests")).toBe(true);
