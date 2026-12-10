@@ -48,7 +48,7 @@ export function createBrainZipTools(client: any, projectId: string, store: Proje
   };
   return { readTools, copy_brain_zip_file: tool({
     description: "Copy original reference media/source into a NEW project path. Never overwrites current files or copies credentials. Adapt existing pages with normal editing tools to preserve navigation.",
-    inputSchema: z.object({ referenceId: z.string().uuid(), path: z.string(), destination: z.string().regex(/^(?!\/)(?!.*\.\.)(?!.*\\)[\w./@ -]+$/) }),
+    inputSchema: z.object({ referenceId: z.string().uuid(), path: z.string(), destination: z.string().regex(/^[\w./@ -]+$/).refine((v) => !v.startsWith("/") && !v.includes(".."), "Use a relative project path") }),
     execute: async ({ referenceId, path, destination }) => {
       const result = await copyReferenceFile(await load(referenceId), path, destination, store);
       if (!("ok" in result)) return result;
