@@ -11,3 +11,6 @@
 
 - OpenAI build mirrors Claude settings in service build_openai; use the OpenAI SDK Responses API for tools/images and skip inference pings. New builds cannot use Ollama; recovery retains the saved engine/model.
 - Imported projects ask about keys once (projects.key_intake, src/lib/import-intake.ts); missing keys keep their names with safe placeholders and never block a build. No/Done immediately continues the import repair, and SSR imports automatically rebuild as preview-ready Vite + React without a Cloudflare planning card.
+- Agent intelligence: Serena runs as a read-only MCP server inside one E2B sandbox per agent task (serena.server.ts, files re-synced before each call); Morph only merges edits the selected model wrote, validated by morph-validate.ts before the store write; both fall back to the normal tools on failure (intel-tools.server.ts).
+- Telemetry flows from TraceLogger flush into agent_telemetry_events and, asynchronously with a circuit breaker, Langfuse (telemetry.server.ts); redact via telemetry-redact.ts and never block the agent on telemetry.
+- Spending protection rules are pure functions in spend-guard.ts; the import repair loop pauses after the configured minutes without a changed error signature and resumes only on owner Continue.
