@@ -9,6 +9,7 @@ import { BuildModelPicker } from "./BuildModelPicker";
 import { RefreshCw } from "lucide-react";
 import { ClaudeBuildSettings } from "./ClaudeBuildSettings";
 import { OpenAIBuildSettings } from "./OpenAIBuildSettings";
+import { BuildEngineHiTest } from "./BuildEngineHiTest";
 export function BuildEngineSettings({ rows, providers }: { rows: Awaited<ReturnType<typeof getModelBoard>>["rows"]; providers: Awaited<ReturnType<typeof getModelBoard>>["providers"] }) {
   const load = useServerFn(getWorkspaceAI);
   const save = useServerFn(saveWorkspaceAI);
@@ -35,7 +36,10 @@ export function BuildEngineSettings({ rows, providers }: { rows: Awaited<ReturnT
         <Button disabled={busy || tested !== pasted || !pasted} onClick={async () => { setBusy(true); try { await activateKey({ data: { apiKey: pasted } }); setPasted(""); setTested(null); setRouter(await loadModels()); toast.success("Key activated — pick models below"); } catch (e: any) { toast.error(e.message); } finally { setBusy(false); } }}>Activate</Button></div>
       {router?.error && <p className="text-xs text-destructive">{router.error}</p>}</div>
     <Button variant="ghost" size="sm" disabled={busy || !router?.active} onClick={async () => { setBusy(true); try { setRouter(await loadModels()); } catch { toast.error("Could not refresh OpenRouter models"); } finally { setBusy(false); } }}><RefreshCw className="mr-2 h-4 w-4" />Refresh models</Button>
-    <div className="grid gap-3 sm:grid-cols-2">{(["text", "image"] as const).map((kind) => <BuildModelPicker key={kind} kind={kind} models={router?.models ?? []} selected={settings[kind]?.model ?? ""} onSelect={(model) => { if (router) setSettings({ ...settings, [kind]: pick(`${router.provider}|${model}`) }); }} />)}</div>
+    <div className="flex flex-col items-start gap-3 sm:flex-row">
+      <div className="grid min-w-0 flex-1 gap-3 sm:grid-cols-2">{(["text", "image"] as const).map((kind) => <BuildModelPicker key={kind} kind={kind} models={router?.models ?? []} selected={settings[kind]?.model ?? ""} onSelect={(model) => { if (router) setSettings({ ...settings, [kind]: pick(`${router.provider}|${model}`) }); }} />)}</div>
+      <BuildEngineHiTest provider={settings.text?.provider} model={settings.text?.model} />
+    </div>
     <div className="grid gap-5 lg:grid-cols-2"><ClaudeBuildSettings /><OpenAIBuildSettings /></div>
     <label className="flex flex-wrap items-center gap-3 text-sm">Chat helper<select aria-label="Chat engine" className="border rounded-md bg-background p-2" value={settings.chatEngine} onChange={(e) => setSettings({ ...settings, chatEngine: e.target.value })}><option value="openrouter">OpenRouter</option><option value="ollama">Previous Ollama setup</option><option value="chosen">Chosen models</option></select></label>
     <Button disabled={busy} onClick={async () => { setBusy(true); try { await save({ data: { ...settings, chatEngine: settings.chatEngine as "openrouter" | "ollama" | "chosen" } }); toast.success("Saved for new builds"); } catch (e: any) { toast.error(e.message); } finally { setBusy(false); } }}>Save</Button>

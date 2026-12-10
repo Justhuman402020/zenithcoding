@@ -114,7 +114,6 @@ import { BackendBadge } from "@/components/BackendBadge";
 import { ChatModelControls, CLONE_MODE_STORAGE_KEY, VISION_MODEL_STORAGE_KEY } from "@/components/ChatModelControls";
 import { stopChatJobs } from "@/lib/chat-stop.functions";
 import { useServerFn as useStopServerFn, useServerFn } from "@tanstack/react-start";
-import { testEngineHi } from "@/lib/engine-hi.functions";
 import { useQuery } from "@tanstack/react-query";
 import {
   Sheet,
@@ -773,21 +772,6 @@ function ProjectEditor() {
   const [autoBuild, setAutoBuild] = useState<{ files: BuildFile[] | null; status: "idle" | "building" | "error"; error?: string }>({ files: null, status: "idle" });
   const buildSeq = useRef(0);
   const getPreviewEnvFn = useServerFn(getPreviewEnv);
-  const testEngineHiFn = useServerFn(testEngineHi);
-  const [hiTesting, setHiTesting] = useState(false);
-  const [hiResults, setHiResults] = useState<Array<{ ok: boolean; engine: string; model: string; reply: string; ms: number }>>([]);
-  const runHiTest = async () => {
-    setHiTesting(true); setHiResults([]);
-    const ref = readStoredModelRef();
-    const jobs = [
-      testEngineHiFn({ data: { engine: "openrouter", provider: ref?.provider, model: ref?.model } }),
-      testEngineHiFn({ data: { engine: "claude" } }),
-      testEngineHiFn({ data: { engine: "openai" } }),
-    ];
-    const names = ["OpenRouter", "Claude", "ChatGPT"];
-    const out = await Promise.all(jobs.map((j, i) => j.then((r) => ({ ...r, engine: names[i]! })).catch((e) => ({ ok: false, engine: names[i]!, model: "", reply: e instanceof Error ? e.message : "Failed", ms: 0 }))));
-    setHiResults(out); setHiTesting(false);
-  };
   const previewEnvQ = useQuery({
     queryKey: ["preview-env", projectId],
     queryFn: () => getPreviewEnvFn({ data: { projectId } }),
@@ -2885,30 +2869,7 @@ function ProjectEditor() {
               >
                 Claude
               </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                aria-label="Test all build engines with hi"
-                title="Send hi to OpenRouter, Claude and ChatGPT"
-                disabled={hiTesting}
-                onClick={runHiTest}
-                className="h-9 shrink-0 rounded-lg border border-border px-2 text-xs font-semibold text-muted-foreground hover:text-primary"
-              >
-                {hiTesting ? "…" : "Test hi"}
-              </Button>
               </div>
-              {hiResults.length > 0 && (
-                <div className="space-y-1 rounded-lg border border-border p-2 text-xs">
-                  {hiResults.map((r) => (
-                    <div key={r.engine} className="min-w-0">
-                      <b className={r.ok ? "text-primary" : "text-destructive"}>{r.ok ? "✓" : "✗"} {r.engine}</b>
-                      {r.model && <span className="text-muted-foreground"> · {r.model}{r.ok ? ` · ${(r.ms / 1000).toFixed(1)}s` : ""}</span>}
-                      <div className="break-words text-muted-foreground">{r.reply}</div>
-                    </div>
-                  ))}
-                  <button type="button" className="text-muted-foreground underline" onClick={() => setHiResults([])}>Hide</button>
-                </div>
-              )}
               {!isStreaming && !remoteWorking && (
                 <details className="text-xs text-muted-foreground"><summary className="cursor-pointer py-1">Suggestions</summary><div className="flex gap-2 overflow-x-auto py-2">
                   {[
