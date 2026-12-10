@@ -205,3 +205,38 @@ export async function removeCustomHostname(hostname: string): Promise<void> {
     if (ch.hostname === hostname) await cf(`/zones/${zone.id}/custom_hostnames/${ch.id}`, { method: "DELETE" });
   }
 }
+
+export type SetupCheck = { id: string; label: string; state: "done" | "missing" | "unchecked"; fix: string };
+
+/** Read-only checks of the one-time admin Cloudflare Domains setup. Reads never prove edit permissions. */
+export async function domainSetupChecklist(): Promise<SetupCheck[]> {
+  const out: SetupCheck[] = [];
+  const push = (id: string, label: string, state: SetupCheck["state"], fix = "") => out.push({ id, label, state, fix });
+  let cfg: Awaited<ReturnType<typeof loadSaasConfig>>;
+  try { cfg = await loadSaasConfig(); push("saved", "Cloudflare Domains key and main domain saved", "done"); }
+  catch (e) {
+    push("saved", "Cloudflare Domains key and main domain saved", "missing", e instanceof Error ? e.message : "Save them in Admin → Integrations.");
+    for (const [id, l] of [["zone", "Main domain found"], ["account", "Account found"], ["fallback", "Fallback origin set"], ["origin", "Origin record exists"], ["worker", "Site Worker deployed"]]) push(id!, l!, "unchecked", "Finish the step above first.");
+    return out;
+  }
+  const cf = client(cfg.token);
+  const tryRead = async (fn: () => Promise<any>) => { try { return { ok: true as const, v: await fn() }; } catch (e) { return { ok: false as const, msg: e instanceof Error ? e.message : String(e) }; } };
+  const zr = await tryRead(() => cf(`/zones?name=${encodeURIComponent(cfg.saasDomain)}`));
+  const zone = zr.ok ? zr.v?.[0] : null;
+  push("zone", `Main domain ${cfg.saasDomain} found`, zone ? "done" : "missing", zone ? "" : zr.ok ? `The key can't see ${cfg.saasDomain}. Add it under Zone Resources (Zone Read).` : zr.msg);
+  if (!zone) { for (const [id, l] of [["account", "Account found"], ["fallback", "Fallback origin set"], ["origin", "Origin record exists"], ["worker", "Site Worker deployed"]]) push(id!, l!, "unchecked", "Needs the main domain first."); return out; }
+  const acct = zone.account?.id as string | undefined;
+  push("account", "Account found", acct ? "done" : "missing", acct ? "" : "Select the account that owns the main domain under Account Resources.");
+  const fb = await tryRead(() => cf(`/zones/${zone.id}/custom_hostnames/fallback_origin`));
+  const origin = `origin.${cfg.saasDomain}`;
+  push("fallback", "Fallback origin set (Cloudflare for SaaS on)", fb.ok && fb.v?.origin === origin ? "done" : fb.ok ? "unchecked" : "missing",
+    fb.ok ? (fb.v?.origin === origin ? "" : "Not set yet — it's set automatically when the first domain connects.") : `${fb.msg} Make sure Cloudflare for SaaS is enabled on ${cfg.saasDomain}.`);
+  const dr = await tryRead(() => cf(`/zones/${zone.id}/dns_records?name=${origin}`));
+  push("origin", `Origin record ${origin}`, dr.ok && dr.v?.length ? "done" : dr.ok ? "unchecked" : "missing", dr.ok ? (dr.v?.length ? "" : "Created automatically when the first domain connects.") : dr.msg);
+  if (acct) {
+    const wr = await tryRead(() => cf(`/accounts/${acct}/workers/scripts`));
+    const has = wr.ok && (wr.v as any[]).some((s) => s.id === WORKER_NAME);
+    push("worker", "Site Worker deployed", has ? "done" : wr.ok ? "unchecked" : "missing", has ? "" : wr.ok ? "Deployed automatically when the first domain connects." : wr.msg);
+  } else push("worker", "Site Worker deployed", "unchecked", "Needs the account first.");
+  return out;
+}

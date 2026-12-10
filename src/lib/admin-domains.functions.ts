@@ -247,3 +247,13 @@ export const registerSaasHostname = createServerFn({ method: "POST" })
     if (!r.ok) throw new Error(r.message);
     return r;
   });
+
+/** One-time Cloudflare Domains setup status (read-only Cloudflare reads, admin only). */
+export const getDomainSetupChecklist = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .handler(async ({ context }) => {
+    await assertAdminRole(context);
+    const { domainSetupChecklist } = await import("./cloudflare-saas.server");
+    const checks = await domainSetupChecklist();
+    return { checks, complete: checks.every((c) => c.state === "done") };
+  });

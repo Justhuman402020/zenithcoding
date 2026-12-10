@@ -13,6 +13,7 @@ import {
   setProjectPublished,
 } from "@/lib/admin-domains.functions";
 import { Button } from "@/components/ui/button";
+import { DomainSetupChecklist } from "@/components/DomainSetupChecklist";
 import { Input } from "@/components/ui/input";
 import { StatusBadge, type SiteStatus } from "@/components/StatusBadge";
 import { Loader2, Globe, ExternalLink, Trash2, RefreshCw, Copy } from "lucide-react";
@@ -141,6 +142,8 @@ function AdminDomains() {
         </div>
       )}
       {error && <p className="text-sm text-destructive">{(error as any)?.message}</p>}
+
+      <DomainSetupChecklist />
 
       <div className="space-y-4">
         {projects.map((p: any) => {

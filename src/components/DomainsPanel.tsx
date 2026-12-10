@@ -8,6 +8,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
 import { AlertDialog, AlertDialogContent, AlertDialogDescription, AlertDialogTitle } from "@/components/ui/alert-dialog";
+import { DomainGuide } from "@/components/DomainGuide";
+import { suggestWww } from "@/lib/dns-providers";
 import { Globe, Loader2, Trash2, CheckCircle2, Copy, RefreshCw, Star } from "lucide-react";
 
 type DnsRecord = { type: string; name: string; value: string };
@@ -45,6 +47,7 @@ export function DomainsPanel({ projectId }: { projectId: string }) {
   const [removing, setRemoving] = useState<Domain | null>(null);
   const [removeBusy, setRemoveBusy] = useState(false);
   const domainsRef = useRef<Domain[]>([]);
+  const [checkTick, setCheckTick] = useState(0);
 
   async function load() {
     const { data } = await supabase
@@ -56,6 +59,7 @@ export function DomainsPanel({ projectId }: { projectId: string }) {
     domainsRef.current = list;
     setDomains(list);
     setLoading(false);
+    setCheckTick((n) => n + 1);
   }
 
   useEffect(() => {
@@ -87,11 +91,14 @@ export function DomainsPanel({ projectId }: { projectId: string }) {
       toast.error("Type the full domain with its ending, like mysite.com or www.mysite.xyz");
       return;
     }
+    const www = suggestWww(host);
+    if (www && !confirm(`Connect ${www} instead? Code Haven connects the www address so it never needs a record on your bare domain. You can forward ${host} to ${www} at your provider.`)) return;
+    const target = www ?? host;
     setAdding(true);
     try {
-      const res = await connect({ data: { projectId, hostname: host } });
+      const res = await connect({ data: { projectId, hostname: target } });
       if (!res.ok && res.message) toast.error(res.message);
-      else toast.success(`${host} added. Copy the records below.`);
+      else toast.success(`${target} added. Copy the records below.`);
       setNewHost("");
     } catch (err: any) {
       toast.error(err?.message ?? "Could not add domain");
@@ -165,8 +172,6 @@ export function DomainsPanel({ projectId }: { projectId: string }) {
           {domains.map((d) => {
             const status = (STEPS.includes(d.status as DomainStatus) || d.status === "failed" || d.status === "offline" ? d.status : "waiting_records") as DomainStatus;
             const stepIdx = STEPS.indexOf(status);
-            const cname = (d.dns_records ?? []).find((r) => r.type === "CNAME");
-            const cfTxt = (d.dns_records ?? []).filter((r) => r.type === "TXT");
             const valid = !!normalizeHostname(d.hostname);
             return (
               <div key={d.id} className="rounded-lg hairline-gold bg-card/40 p-3 space-y-3">
@@ -208,21 +213,8 @@ export function DomainsPanel({ projectId }: { projectId: string }) {
                   <p className="text-xs text-destructive">This name has no ending (like .com). Remove it and connect the full domain.</p>
                 ) : status !== "live" ? (
                   <div className="space-y-2 text-xs">
-                    <p className="text-muted-foreground leading-relaxed">
-                      <strong className="text-primary">Step 1:</strong> Open the DNS settings where you bought the domain (Namecheap: <em className="text-foreground">Advanced DNS</em>). Delete any old A record for this name.
-                    </p>
-                    <p className="text-muted-foreground leading-relaxed"><strong className="text-primary">Step 2:</strong> Add these records exactly. Code Haven checks every 30 seconds.</p>
-                    {cname ? (
-                      <DnsBlock title="CNAME — points your domain at Code Haven" rows={[["Type", "CNAME"], ["Name / Host", relName(d.hostname, d.hostname)], ["Value", cname.value], ["TTL", "Automatic"]]} copy={copy} />
-                    ) : (
-                      <p className="text-[11px] text-muted-foreground italic">Preparing your records… tap Check again in a moment.</p>
-                    )}
-                    <DnsBlock title="TXT — proves you own it" rows={[["Type", "TXT"], ["Name / Host", relName(`_forge-verify.${d.hostname}`, d.hostname)], ["Value", d.verification_token], ["TTL", "Automatic"]]} copy={copy} />
-                    {cfTxt.map((r, i) => (
-                      <DnsBlock key={i} title="TXT — turns on the padlock (SSL)" rows={[["Type", "TXT"], ["Name / Host", relName(r.name, d.hostname)], ["Value", r.value], ["TTL", "Automatic"]]} copy={copy} />
-                    ))}
-                    <p className="text-[11px] text-muted-foreground/80 italic leading-relaxed">Changes usually show up in 5–30 minutes, sometimes up to a day.</p>
-                    {d.last_check_error && <p className="text-[11px] text-destructive/80 leading-relaxed">Last check: {d.last_check_error}</p>}
+                    <DomainGuide domainId={d.id} hostname={d.hostname} token={d.verification_token} records={d.dns_records ?? []} refreshKey={checkTick} copy={copy} />
+                                        {d.last_check_error && <p className="text-[11px] text-destructive/80 leading-relaxed">Last check: {d.last_check_error}</p>}
                   </div>
                 ) : (
                   <p className="text-xs text-muted-foreground leading-relaxed">

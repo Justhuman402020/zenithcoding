@@ -157,3 +157,38 @@ export const disconnectDomain = createServerFn({ method: "POST" })
     await supabase.from("project_domains").delete().eq("id", row.id);
     return { ok: true as const, message: null };
   });
+
+async function dohTyped(name: string, type: "TXT" | "CNAME" | "A" | "NS"): Promise<string[]> {
+  const code = { A: 1, NS: 2, CNAME: 5, TXT: 16 }[type];
+  try {
+    const res = await fetch(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(name)}&type=${type}`, { headers: { accept: "application/dns-json" }, signal: AbortSignal.timeout(6000) });
+    if (!res.ok) return [];
+    const json = (await res.json()) as { Answer?: Array<{ data: string; type: number }> };
+    return (json.Answer ?? []).filter((a) => a.type === code).map((a) => a.data.replace(/^"|"$/g, "").replace(/"\s*"/g, "").replace(/\.$/, ""));
+  } catch { return []; }
+}
+
+/** Free public-DNS look: which provider manages the domain and the state of each record Code Haven needs. */
+export const inspectDomainDns = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((data) => z.object({ domainId: z.string().uuid() }).parse(data))
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+    const { data: row } = await supabase.from("project_domains").select("hostname,verification_token,dns_records").eq("id", data.domainId).eq("user_id", userId).maybeSingle();
+    if (!row) throw new Error("Domain not found");
+    const host = normalizeHostname(row.hostname);
+    if (!host) throw new Error("This domain name is incomplete");
+    const { detectProvider, zoneRoot } = await import("./dns-providers");
+    const { buildChecks } = await import("./domain-records");
+    const recs = ((row.dns_records ?? []) as Array<{ type: string; name: string; value: string }>);
+    const cnameTarget = recs.find((r) => r.type === "CNAME")?.value ?? null;
+    const sslTxt = recs.filter((r) => r.type === "TXT").map((r) => ({ name: r.name, value: r.value }));
+    const [ns, cname, verifyTxt, a, ...sslFound] = await Promise.all([
+      dohTyped(zoneRoot(host), "NS"), dohTyped(host, "CNAME"), dohTyped(`_forge-verify.${host}`, "TXT"), dohTyped(host, "A"),
+      ...sslTxt.map((t) => dohTyped(t.name, "TXT")),
+    ]);
+    const ssl: Record<string, string[]> = {};
+    sslTxt.forEach((t, i) => { ssl[t.name] = sslFound[i] ?? []; });
+    const provider = detectProvider(ns);
+    return { providerId: provider.id, nameservers: ns, checks: buildChecks({ hostname: host, cnameTarget, verifyToken: row.verification_token, sslTxt, lookups: { cname, verifyTxt, a, ssl } }) };
+  });

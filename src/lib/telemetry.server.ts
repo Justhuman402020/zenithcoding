@@ -1,6 +1,6 @@
 // Agent telemetry: a local event row (always, owner-scoped) plus an optional
 // asynchronous copy to Langfuse. Never throws and never blocks the agent.
-import { redactDetail, redactText } from "./telemetry-redact";
+import { redactText } from "./telemetry-redact";
 
 export type TelemetryEvent = {
   userId: string;
@@ -39,33 +39,14 @@ export function langfuseConfigured() { return !!langfuseConfig(); }
 async function sendLangfuse(events: TelemetryEvent[]) {
   const cfg = langfuseConfig();
   if (!cfg || Date.now() < lfOpenUntil) return;
-  const now = new Date().toISOString();
-  const batch = events.flatMap((e) => {
-    const traceId = e.traceId || crypto.randomUUID();
-    const meta = { ...redactDetail(e.detail ?? {}), status: e.status, kind: e.kind, workflow: e.workflow ?? null, costSource: e.costSource ?? null, projectId: e.projectId ?? null };
-    const items: unknown[] = [{ id: crypto.randomUUID(), timestamp: now, type: "trace-create", body: { id: traceId, name: e.workflow || "agent", userId: e.userId, metadata: { projectId: e.projectId ?? null } } }];
-    const start = new Date(Date.now() - (e.durationMs ?? 0)).toISOString();
-    if (e.kind === "model") {
-      items.push({ id: crypto.randomUUID(), timestamp: now, type: "generation-create", body: {
-        id: crypto.randomUUID(), traceId, name: e.model || "model", model: e.model, startTime: start, endTime: now,
-        level: e.status === "error" ? "ERROR" : "DEFAULT", statusMessage: e.error ? redactText(e.error) : undefined,
-        usageDetails: { input: e.inputTokens ?? 0, output: e.outputTokens ?? 0 },
-        ...(e.costUsd != null ? { costDetails: { total: e.costUsd } } : {}), metadata: meta,
-      } });
-    } else {
-      items.push({ id: crypto.randomUUID(), timestamp: now, type: "span-create", body: {
-        id: crypto.randomUUID(), traceId, name: e.tool || e.kind, startTime: start, endTime: now,
-        level: e.status === "error" ? "ERROR" : "DEFAULT", statusMessage: e.error ? redactText(e.error) : undefined, metadata: meta,
-      } });
-    }
-    return items;
-  });
+  const { buildOtlpPayload, LANGFUSE_OTEL_PATH, LANGFUSE_INGESTION_HEADERS } = await import("./langfuse-otel");
+  const payload = buildOtlpPayload(events);
   try {
-    const r = await fetch(`${cfg.base}/api/public/ingestion`, {
-      method: "POST", headers: { Authorization: cfg.auth, "content-type": "application/json" },
-      body: JSON.stringify({ batch }), signal: AbortSignal.timeout(8000),
+    const r = await fetch(`${cfg.base}${LANGFUSE_OTEL_PATH}`, {
+      method: "POST", headers: { Authorization: cfg.auth, ...LANGFUSE_INGESTION_HEADERS },
+      body: JSON.stringify(payload), signal: AbortSignal.timeout(8000),
     });
-    if (!r.ok && r.status !== 207) throw new Error(`Langfuse ${r.status}`);
+    if (!r.ok) throw new Error(`Langfuse ${r.status}`);
     lfFailures = 0;
   } catch (e) {
     lfFailures++;
