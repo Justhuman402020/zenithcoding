@@ -27,7 +27,7 @@ export function RecloneStartDialog({ open, onOpenChange }: { open: boolean; onOp
       if (!userRes.user) throw new Error("Please sign in again");
       const host = new URL(checked.url).hostname.replace(/^www\./, "");
       const { data: project, error } = await supabase.from("projects")
-        .insert({ name: `Reclone of ${host}`.slice(0, 60), description: `Reclone of ${checked.url}`, user_id: userRes.user.id })
+        .insert({ name: `Reclone of ${host}`.slice(0, 60), description: `Reclone of ${checked.url}`, user_id: userRes.user.id, backend_setup: "done", needs_first_plan: false })
         .select("id").single();
       if (error || !project) throw new Error(error?.message ?? "Could not create the project");
       await start({ data: { projectId: project.id, url: checked.url, permission: true } });

@@ -129,7 +129,7 @@ export const Route = createFileRoute("/api/public/chat")({
         // confirm project belongs to user
         const { data: proj } = await supabase
           .from("projects")
-          .select("id,name,description")
+          .select("id,name,description,needs_first_plan")
           .eq("id", projectId)
           .eq("user_id", userId)
           .maybeSingle();
@@ -191,6 +191,14 @@ export const Route = createFileRoute("/api/public/chat")({
           if (lastUserIndex < 0) return fail(400, "Template build requires a message.");
           if (!isResume) body.messages[lastUserIndex] = { ...body.messages[lastUserIndex], parts: [{ type: "text", text: lastUserText }] };
           else if (!body.messages.some(m => m.parts?.some(p => p.type === "text" && p.text.includes("<scrolltide-reference>")))) body.messages.splice(lastUserIndex, 0, { id: `template-${draft.id}`, role: "user", parts: [{ type: "text", text: lastUserText }] });
+        }
+        // A new project's first task always goes through Cloudflare planning before any build.
+        const { firstTaskDecision } = await import("@/lib/new-project-policy");
+        const firstTask = firstTaskDecision(!!proj.needs_first_plan, planMode, isResume);
+        if (firstTask !== "allow") {
+          if (firstTask === "reject") return fail(409, "This new project's first task goes through planning first. Send it again to get the plan.");
+          const { supabaseAdmin: firstDb } = await import("@/integrations/supabase/client.server");
+          await firstDb.from("projects").update({ needs_first_plan: false }).eq("id", projectId);
         }
         if (!planMode && needsFileChange && !isResume && request.headers.get("x-forge-approved") !== "yes") return fail(403, "Build approval required");
         const { isScrolltideLookup } = await import("@/lib/runtime-mcp/scrolltide-policy");

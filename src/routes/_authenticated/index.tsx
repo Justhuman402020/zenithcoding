@@ -553,7 +553,7 @@ function Dashboard() {
 </html>`,
     });
 
-    await applyBackend({ data: { projectId: data.id } }).catch(() => {});
+    // Supabase is chosen on the project's setup card (saved one or new), not copied silently.
 
     setOpen(false);
     setNewName("");
@@ -582,7 +582,6 @@ function Dashboard() {
       path: "index.html",
       content: `<!doctype html><html><head><meta charset="utf-8"/><title>${name}</title></head><body style="font-family:system-ui;display:grid;place-items:center;min-height:100vh;margin:0;background:#0f0c1a;color:#e8e3f5"><p>Building…</p></body></html>`,
     });
-    await applyBackend({ data: { projectId: data.id } }).catch(() => {});
     setPrompt("");
 
     const openingPrompt = mode === "plan"
@@ -613,6 +612,8 @@ function Dashboard() {
       );
       void supabase.from("project_brain_notes").upsert({ project_id: project.id, user_id: userRes.user.id, content: `Site explanation: ${explanation}`, updated_at: new Date().toISOString() });
       void applyBackend({ data: { projectId: project.id } }).catch(() => {});
+      // Imports repair themselves straight away, so they skip the new-project setup card and first-plan step.
+      void supabase.from("projects").update({ backend_setup: "done", needs_first_plan: false }).eq("id", project.id);
       saveImportReport(project.id, { source: "ZIP", skipped: unpacked.skippedFiles });
       toast.success(`Imported ${unpacked.files.length} files · rebuilding and checking the preview`, { id: notice });
       if (unpacked.skippedFiles.length) toast.warning(`${unpacked.skippedFiles.length} ZIP files were not copied`, { description: importReportText({ source: "ZIP", skipped: unpacked.skippedFiles }), duration: 15000 });

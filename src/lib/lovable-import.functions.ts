@@ -46,6 +46,8 @@ export const importLovableProject = createServerFn({ method: "POST" })
         name: data.name,
         description: data.description || null,
         lovable_project_id: data.lovableProjectId,
+        backend_setup: "done",
+        needs_first_plan: false,
         slug: data.slug || null,
       })
       .select("id")

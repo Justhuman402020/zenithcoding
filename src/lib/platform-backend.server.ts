@@ -67,3 +67,25 @@ export async function seedPlatformBackend(projectId: string, userId: string) {
     return false;
   }
 }
+
+/** Reads the saved default backend without copying it, so it can be tested first. */
+export async function loadPlatformBackend(): Promise<{ url: string; anonKey: string; serviceKey: string | null } | null> {
+  try {
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { decryptSecret } = await import("./secrets-crypto.server");
+    const { data: row } = await supabaseAdmin
+      .from("platform_supabase_connection")
+      .select("project_url, anon_key_encrypted, service_key_encrypted")
+      .eq("id", CONNECTION_ID)
+      .maybeSingle();
+    if (!row) return null;
+    const anonKey = await decryptSecret(row.anon_key_encrypted as string);
+    let serviceKey: string | null = null;
+    if (row.service_key_encrypted) {
+      try { serviceKey = await decryptSecret(row.service_key_encrypted as string); } catch { serviceKey = null; }
+    }
+    return { url: row.project_url as string, anonKey, serviceKey };
+  } catch {
+    return null;
+  }
+}

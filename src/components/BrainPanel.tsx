@@ -1,3 +1,6 @@
+import { useServerFn } from "@tanstack/react-start";
+import { useQuery } from "@tanstack/react-query";
+import { listSavedDetails } from "@/lib/project-backend.functions";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
@@ -73,6 +76,7 @@ export function BrainPanel({ projectId }: { projectId: string }) {
         <p className="text-xs text-muted-foreground">Image readers save their layout and styling notes here before the coding model builds.</p>
         <div className="space-y-2">{visualBriefs.map((item) => <details key={item.id} className="rounded-md border bg-card/40 px-3 py-2 text-xs"><summary className="cursor-pointer font-medium">{item.source_name || "Attached image"} · {item.vision_model}</summary><p className="mt-2 whitespace-pre-wrap text-muted-foreground">{item.brief}</p></details>)}</div>
       </section> : null}
+      <SavedDetails projectId={projectId} />
       <section className="space-y-2">
         <h2 className="text-sm font-semibold text-foreground">Saved presets</h2>
         <ul className="space-y-1 text-xs">
@@ -88,5 +92,25 @@ export function BrainPanel({ projectId }: { projectId: string }) {
         </ul>
       </section>
     </div>
+  );
+}
+
+function SavedDetails({ projectId }: { projectId: string }) {
+  const list = useServerFn(listSavedDetails);
+  const { data } = useQuery({ queryKey: ["saved-details", projectId], queryFn: () => list({ data: { projectId } }) });
+  const details = data?.details ?? [];
+  return (
+    <section className="space-y-2">
+      <h2 className="text-sm font-semibold text-foreground">Saved details</h2>
+      <p className="text-xs text-muted-foreground">Only this project uses these. Values stay hidden.</p>
+      {details.length === 0 ? <p className="text-xs text-muted-foreground">Nothing saved yet.</p> : (
+        <ul className="space-y-1">{details.map((d) => (
+          <li key={d.key} className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 rounded-md border bg-card/40 px-3 py-2 text-xs">
+            <span className="min-w-0 truncate font-medium">{d.key}</span>
+            <span className="shrink-0 text-muted-foreground">{d.testedAt ? `tested ✓ ${new Date(d.testedAt).toLocaleDateString()}` : "saved, not tested"}</span>
+          </li>
+        ))}</ul>
+      )}
+    </section>
   );
 }

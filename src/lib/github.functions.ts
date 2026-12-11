@@ -621,6 +621,8 @@ export const mirrorAllGithubRepos = createServerFn({ method: "POST" })
             name: name,
             description: `Mirrored from github.com/${repo.full_name}@${branch}`,
             user_id: context.userId,
+            backend_setup: "done",
+            needs_first_plan: false,
           })
           .select("id")
           .single();
@@ -736,6 +738,8 @@ export const startGithubImport = createServerFn({ method: "POST" })
             name: projectName,
             description: `Importing from github.com/${owner}/${repo}@${branch}…`,
             user_id: context.userId,
+            backend_setup: "done",
+            needs_first_plan: false,
           })
           .select("id")
           .single();

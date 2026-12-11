@@ -357,7 +357,7 @@ export function createSecretTools(store: SecretStore, trace?: TraceLogger) {
     }),
     request_secret: tool({
       description:
-        "Ask the user to paste an API key or secret this feature needs. Shows the user a secure paste box in chat. Use SCREAMING_SNAKE_CASE names like OPENAI_API_KEY or STRIPE_SECRET_KEY.",
+        "Ask the user for one detail (API key, token, URL) that the step you are about to do truly needs and that list_secrets shows is missing. Call once per needed detail, so the user sees exactly as many boxes as needed. Never call it just because the user mentioned a key, token or service, and never for details already saved. Use SCREAMING_SNAKE_CASE names like OPENAI_API_KEY.",
       inputSchema: z.object({
         key: z.string().describe("Secret name, e.g. OPENAI_API_KEY"),
         reason: z.string().describe("One plain-English sentence explaining what it is used for"),

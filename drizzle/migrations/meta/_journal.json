@@ -330,6 +330,13 @@
       "when": 1796877277934,
       "tag": "0046_agent_limits_unbounded",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1797003417256,
+      "tag": "0047_new_project_backend_setup",
+      "breakpoints": true
     }
   ]
 }

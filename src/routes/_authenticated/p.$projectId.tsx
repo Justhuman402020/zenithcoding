@@ -115,6 +115,8 @@ import { commandMode } from "@/lib/brain-skills";
 import { SkillMenu } from "@/components/SkillMenu";
 import { AssetsPanel } from "@/components/AssetsPanel";
 import { BackendBadge } from "@/components/BackendBadge";
+import { BackendSetupCard } from "@/components/BackendSetupCard";
+import { getBackendSetup } from "@/lib/project-backend.functions";
 import { ChatModelControls, CLONE_MODE_STORAGE_KEY, VISION_MODEL_STORAGE_KEY } from "@/components/ChatModelControls";
 import { stopChatJobs } from "@/lib/chat-stop.functions";
 import { useServerFn as useStopServerFn, useServerFn } from "@tanstack/react-start";
@@ -771,6 +773,12 @@ function ProjectEditor() {
     await refreshFiles();
     if (activePath === path) setActivePath(null);
   }
+
+  const getBackendSetupFn = useServerFn(getBackendSetup);
+  const backendSetupQ = useQuery({
+    queryKey: ["backend-setup", projectId],
+    queryFn: () => getBackendSetupFn({ data: { projectId } }),
+  });
 
   // build preview srcDoc
   // Auto-build framework projects (Vite/React etc.) so the preview shows the real site, not a blank page.
@@ -1607,6 +1615,8 @@ function ProjectEditor() {
   const autoSentRef = useRef(false);
   useEffect(() => {
     if (autoSentRef.current || !initialPrompt || !chatReady || !token || isStreaming) return;
+    // Wait for the new-project Supabase step; the prompt is sent as soon as it's done or skipped.
+    if (!backendSetupQ.data || backendSetupQ.data.state === "pending") return;
     if (initialMessages.length > 0) { autoSentRef.current = true; return; }
     autoSentRef.current = true;
     (async () => {
@@ -1626,11 +1636,13 @@ function ProjectEditor() {
           .single();
         pendingUserRowRef.current = row?.id ?? null;
       }
+      if (backendSetupQ.data?.needsFirstPlan) requestModeRef.current = "plan";
       await sendMessage({ text: initialPrompt });
+      void backendSetupQ.refetch();
       navigate({ to: "/p/$projectId", params: { projectId }, search: {}, replace: true });
     })();
 
-  }, [initialPrompt, chatReady, token, isStreaming, initialMessages.length, sendMessage, projectId, navigate]);
+  }, [initialPrompt, chatReady, token, isStreaming, initialMessages.length, sendMessage, projectId, navigate, backendSetupQ.data]);
 
   useEffect(() => {
     let shouldRefresh = false;
@@ -1678,6 +1690,16 @@ function ProjectEditor() {
   // and for a message that waited in the queue while Code Haven was busy.
   async function deliverMessage(text: string, atts: Attachment[], requestedMode = modeRef.current) {
     requestedMode = commandMode(text, requestedMode);
+    if (backendSetupQ.data?.state === "pending") {
+      toast.error("Finish the Supabase setup above first, or tap Skip for now.");
+      return;
+    }
+    // A new project's first task always goes through Cloudflare planning first.
+    if (backendSetupQ.data?.needsFirstPlan && requestedMode !== "plan") {
+      requestedMode = "plan";
+      toast.message("First task of a new project: planning first, then you approve the build.");
+      setTimeout(() => void backendSetupQ.refetch(), 4000);
+    }
     if (isScrolltideLookup(text)) {
       setScrolltideQuery(text.replace(/scrolltide/ig, "").replace(/\b(find|search|show|templates?)\b/ig, "").trim() || "templates");
       setScrolltideOpen(n => n + 1);
@@ -1788,9 +1810,9 @@ function ProjectEditor() {
     }
     // Mentioning a missing key opens the secure box, but the instruction still
     // reaches the agent so no message of yours is ever left unanswered.
-    if (mentioned && !savedSecretKeys.includes(mentioned.key.toUpperCase())) {
-      setPendingSecret(mentioned);
-    }
+    // Mentioning a key never opens a box: the agent asks with a secure card only
+    // when a step truly needs a missing detail.
+    void mentioned;
     const atts = attachments;
     setInput("");
     setAttachments([]);
@@ -2474,6 +2496,9 @@ function ProjectEditor() {
                   </div>
                 );
               })()}
+              {backendSetupQ.data?.state === "pending" ? (
+                <BackendSetupCard projectId={projectId} hasSaved={backendSetupQ.data.hasSaved} onDone={() => void backendSetupQ.refetch()} />
+              ) : null}
               {pendingSecret && !savedSecretKeys.includes(pendingSecret.key.toUpperCase()) && !isStreaming ? (
                 <SecretRequestCard
                   projectId={projectId}
@@ -2930,10 +2955,6 @@ function ProjectEditor() {
                         return;
                       }
                       setInput(next);
-                      const intent = detectSecretIntent(next);
-                      if (intent && !pendingSecret && !savedSecretKeys.includes(intent.key.toUpperCase())) {
-                        setPendingSecret(intent);
-                      }
                     }}
                     onKeyDown={(e) => {
                       if (e.key === "Escape") { setSkillMenuOpen(false); setDismissedSlash(input); }

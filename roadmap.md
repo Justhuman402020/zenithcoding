@@ -102,5 +102,5 @@
 - [x] Agent roster: 2nd–5th+ models per provider (max 20), Add as agent / reorder / remove / resume, one task per agent, free-agent dispatch and waiting line, pause-and-move on rate limits within the same provider, stale-write protection, Chats → Agents inbox.
 - [x] One small two-agent live test (paid tokens); awaiting your approval.
 
-- [ ] New-project Supabase setup card, forced Cloudflare first plan, smart detail boxes saved to project Brain (awaiting plan approval)
+- [x] New-project Supabase setup card, plan-first, smart detail boxes
 - [ ] Fix blank preview on plain HTML projects using their own backend (done: preview now passes backend details)

@@ -1758,6 +1758,7 @@ export type Database = {
           id: string
           key: string
           project_id: string
+          tested_at: string | null
           updated_at: string
           user_id: string
           value_encrypted: string
@@ -1770,6 +1771,7 @@ export type Database = {
           id?: string
           key: string
           project_id: string
+          tested_at?: string | null
           updated_at?: string
           user_id: string
           value_encrypted: string
@@ -1781,6 +1783,7 @@ export type Database = {
           id?: string
           key?: string
           project_id?: string
+          tested_at?: string | null
           updated_at?: string
           user_id?: string
           value_encrypted?: string
@@ -1916,6 +1919,7 @@ export type Database = {
       projects: {
         Row: {
           agent_progress: Json | null
+          backend_setup: string
           cloudflare_pages_project: string | null
           cloudflare_pages_url: string | null
           created_at: string
@@ -1925,6 +1929,7 @@ export type Database = {
           key_intake_keys: string[] | null
           lovable_project_id: string | null
           name: string
+          needs_first_plan: boolean
           published: boolean
           remix_of_project_id: string | null
           slug: string | null
@@ -1936,6 +1941,7 @@ export type Database = {
         ComputedFields: never
         Insert: {
           agent_progress?: Json | null
+          backend_setup?: string
           cloudflare_pages_project?: string | null
           cloudflare_pages_url?: string | null
           created_at?: string
@@ -1945,6 +1951,7 @@ export type Database = {
           key_intake_keys?: string[] | null
           lovable_project_id?: string | null
           name: string
+          needs_first_plan?: boolean
           published?: boolean
           remix_of_project_id?: string | null
           slug?: string | null
@@ -1955,6 +1962,7 @@ export type Database = {
         }
         Update: {
           agent_progress?: Json | null
+          backend_setup?: string
           cloudflare_pages_project?: string | null
           cloudflare_pages_url?: string | null
           created_at?: string
@@ -1964,6 +1972,7 @@ export type Database = {
           key_intake_keys?: string[] | null
           lovable_project_id?: string | null
           name?: string
+          needs_first_plan?: boolean
           published?: boolean
           remix_of_project_id?: string | null
           slug?: string | null
