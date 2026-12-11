@@ -73,6 +73,49 @@ export function createIntegrationTools(opts: { projectId: string; userId: string
         return r;
       },
     }),
+    supabase_manage: tool({
+      description:
+        "Manage this project's connected Supabase through the Supabase Management API with the owner's main key: auth settings (config/auth), database info, edge functions (functions), storage (storage/buckets), logs, branches and more. path is relative to /v1/projects/{ref}/, e.g. \"config/auth\". Use execute_sql for SQL. Key and secret values are never returned.",
+      inputSchema: z.object({
+        method: z.enum(["GET", "POST", "PATCH", "PUT", "DELETE"]),
+        path: z.string().min(1).max(300),
+        body: z.record(z.string(), z.unknown()).optional(),
+      }),
+      execute: async ({ method, path, body }) => {
+        const r = await supabaseManage(opts.projectId, method, path, body);
+        log("tool.supabase_manage", { ok: r.ok, method, path: path.split("?")[0] });
+        return r;
+      },
+    }),
+    list_supabase_projects: tool({
+      description: "List the Supabase projects in the owner's account (name, status, region, ref) and which one this project uses.",
+      inputSchema: z.object({}),
+      execute: async () => {
+        const s = await import("./supabase-account.server");
+        const token = await s.loadAccessToken();
+        if (!token) return { ok: false, error: "No Supabase main key saved. The owner can add it in Admin → Backend connection." };
+        const url = await projectSecret(opts.projectId, ["SUPABASE_URL", "VITE_SUPABASE_URL"]);
+        const current = url ? /https?:\/\/([a-z0-9]+)\.supabase\.co/i.exec(url)?.[1] ?? null : null;
+        try { return { ok: true, current, projects: await s.listProjects(token) }; } catch (e) { return { ok: false, error: e instanceof Error ? e.message : "Supabase unreachable" }; }
+      },
+    }),
+    connect_supabase_project: tool({
+      description: "Connect one of the owner's existing Supabase projects (by ref from list_supabase_projects) to this project: reads its keys, tests them and saves them. Only when this project has no working Supabase or the owner asked to switch.",
+      inputSchema: z.object({ ref: z.string().regex(/^[a-z0-9]{20}$/) }),
+      execute: async ({ ref }) => {
+        const s = await import("./supabase-account.server");
+        const token = await s.loadAccessToken();
+        if (!token) return { ok: false, error: "No Supabase main key saved." };
+        try {
+          const k = await s.projectKeys(token, ref);
+          if (!k.anonKey || !k.serviceKey) return { ok: false, error: "That project has no keys yet." };
+          const { testAndStoreBackend } = await import("./project-backend.server");
+          const err = await testAndStoreBackend({ projectId: opts.projectId, userId: opts.userId, url: k.url, anonKey: k.anonKey, serviceKey: k.serviceKey, accessToken: token });
+          log("tool.connect_supabase_project", { ok: !err });
+          return err ? { ok: false, error: err } : { ok: true, connected: k.url };
+        } catch (e) { return { ok: false, error: e instanceof Error ? e.message : "Could not connect" }; }
+      },
+    }),
     attach_credential: tool({
       description:
         "Copy a credential from the admin vault into this project's secrets under a given env name (e.g. VITE_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, GROQ_API_KEY). part chooses key, url or id.",
@@ -214,7 +257,7 @@ export async function runProjectSql(projectId: string, sql: string) {
   const url = await projectSecret(projectId, ["SUPABASE_URL", "VITE_SUPABASE_URL"]);
   if (!url) return { ok: false, error: "No Supabase connected to this project. Ask the user to connect one (or attach_credential from the vault)." };
   const ref = /https?:\/\/([a-z0-9]+)\.supabase\.co/i.exec(url)?.[1];
-  const accessToken = await projectSecret(projectId, ["SUPABASE_ACCESS_TOKEN"]);
+  const accessToken = (await projectSecret(projectId, ["SUPABASE_ACCESS_TOKEN"])) ?? (await (await import("./supabase-account.server")).loadAccessToken());
   if (accessToken && ref) {
     const res = await fetch(`https://api.supabase.com/v1/projects/${ref}/database/query`, {
       method: "POST",
@@ -283,3 +326,29 @@ end $up$;`;
 
 export function isBareOk(text: string) { return /^\s*\{\s*"ok"\s*:\s*true\s*\}\s*$/.test(text); }
 export function returnsRows(sql: string) { return /^\s*(select|with|values|table)\b/i.test(sql) || /\breturning\b/i.test(sql); }
+
+/** Blocks paths that would reveal keys or delete the whole project. */
+export function manageBlocked(method: string, path: string) {
+  const p = path.replace(/^\/+/, "").toLowerCase();
+  if (!p || p.includes("..") || /^https?:/.test(p)) return "Give a path inside the project, like config/auth.";
+  if (/(^|\/)(api-keys|secrets)(\/|\?|$)/.test(p)) return "Key and secret values stay hidden from agents.";
+  if (method === "DELETE" && /^(database|branches)?\/?$/.test(p)) return "Deleting the whole project is not allowed.";
+  return null;
+}
+
+export async function supabaseManage(projectId: string, method: string, path: string, body?: Record<string, unknown>) {
+  const blocked = manageBlocked(method, path);
+  if (blocked) return { ok: false, error: blocked };
+  const url = await projectSecret(projectId, ["SUPABASE_URL", "VITE_SUPABASE_URL"]);
+  const ref = url ? /https?:\/\/([a-z0-9]+)\.supabase\.co/i.exec(url)?.[1] : null;
+  if (!ref) return { ok: false, error: "No Supabase connected. Use list_supabase_projects then connect_supabase_project." };
+  const token = (await projectSecret(projectId, ["SUPABASE_ACCESS_TOKEN"])) ?? (await (await import("./supabase-account.server")).loadAccessToken());
+  if (!token) return { ok: false, error: "No Supabase main key saved. The owner can add it in Admin → Backend connection." };
+  const res = await fetch(`https://api.supabase.com/v1/projects/${ref}/${path.replace(/^\/+/, "")}`, {
+    method, headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: body && method !== "GET" ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(20000),
+  }).catch((e) => e as Error);
+  if (res instanceof Error) return { ok: false, error: "Supabase did not answer in time." };
+  const text = (await res.text()).replace(/(eyJ[\w-]+\.[\w-]+\.[\w-]+|sb_secret_\w+|sbp_\w+)/g, "[hidden]");
+  return res.ok ? { ok: true, result: text.slice(0, 6000) } : { ok: false, error: `${res.status}: ${text.slice(0, 500)}` };
+}
