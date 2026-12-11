@@ -1,28 +1,24 @@
-# Smart detail boxes: GitHub first, only when needed, tested before saving
+# New projects: Supabase setup first, Cloudflare planning always, smart detail boxes
 
-## What you'll see
-1. **New project → GitHub check first.** When you create a new project, before any work starts, a card asks you to connect GitHub. If this project's brain already has working GitHub details, it skips the card and starts.
-2. **Right number of boxes.** The card shows exactly the boxes the service needs:
-   - GitHub token only → 1 box
-   - GitHub token + repository → 2 boxes
-   - Token + repository + branch → 3 boxes
-   Each box has a label, a short hint of where to find it, and the eye button for hidden values.
-3. **Proceed → test → save.** Tap Proceed. Wizard checks the details for real (free check, for GitHub: can this token see the account and the repository/branch). Only if the check passes are they saved. If it fails, the card says which box is wrong (for example "token rejected" or "repository not found") and keeps your other entries so you only fix that one.
-4. **Saved in that project's brain.** Saved details appear in the project's Brain tab under a new **Saved details** section (names and "tested ✓ date"; secret values stay hidden). Each project has its own; nothing leaks to other projects. You can re-test, replace or delete them there.
-5. **Asked again later only when needed.** During any build, if a step truly needs a missing or broken detail (GitHub, or any other service), the same card appears with the right boxes, and the work waits, then continues after a passing test.
+Today a project can already connect its own Supabase (Project address, Public key, optional Private key, Test, Connect) and reuse a saved default from Admin → Backend, but only if you open the Backend badge yourself. This makes it part of starting every new project.
 
-## When a box should NOT appear
-- Just mentioning words like "API key", "token" or "GitHub" in your message never opens a box.
-- A box opens only when the agent is about to do a step that needs a specific detail that is missing, or a saved one just failed. The agent must name the step ("push to GitHub needs your token").
-- If the detail is already saved and still passes, no box.
-- Skip button on the new-project card: work starts without GitHub; you'll be asked again only when something actually needs it (like a push).
+## What you'll see on a new project
+1. Create a project. Before any work starts, a card appears: **Set up Supabase**.
+   - **Accept saved one** (shown only if you have a saved default): it is tested first; on pass the card says **Successful — Supabase connected**.
+   - **Have new one**: boxes open for exactly what's needed — Project address, Public key, and Private key only when the project needs server-side access. Tap **Test** (or Proceed): Wizard checks they really work. Only on pass are they saved and the project shows **Supabase connected**. On fail it says which box is wrong and keeps the rest.
+   - **Skip**: work starts without Supabase; you are asked again only when a step truly needs it.
+2. **Planning always runs through Cloudflare for a new project's first task**, even if you are in Build mode. You approve the plan, then your selected build engine builds it. Later tasks follow your normal mode.
+3. Everything you save shows in **that project's Brain** under **Saved details** (name, "tested ✓ date", values hidden), with Re-test, Replace and Delete. Each project has its own; nothing is shared unless you pick "Accept saved one".
+
+## Boxes only when truly needed (any service, later too)
+- The number of boxes matches what that service needs: 1, 2 or 3 boxes, each labelled with where to find it, with the eye button on secret ones.
+- Proceed → live free check → save only on pass.
+- A box appears only when the agent is about to do a specific step that needs a detail that is missing or just failed, and it names the step. Typing words like "API key" or "Supabase" never opens a box. Already saved and passing → no box.
 
 ## Technical details
-- New detail-request definitions in a shared catalog (src/lib/detail-catalog.ts): service id, fields (name, label, secret flag, hint), and a test function per service. GitHub test calls GET /user, then /repos/{repo} and /branches/{branch} when given. Unknown services fall back to a format check and say so honestly ("couldn't verify live").
-- Replace the agent's single-field request_secret with request_details(service, reason, fields[]); the tool refuses to open a card unless the requested fields are missing or last test failed for this project, so keyword mentions can't trigger it.
-- Remove any message-text keyword trigger for the paste box; the only path is the tool call (raw keys you paste are still caught and stored securely as today).
-- Server function testAndSaveDetails: owner-checked, runs the test, saves encrypted into existing project secrets only on pass, records tested_at/status per project. Values never enter chat, prompts or logs.
-- Brain panel: new "Saved details" list reading project secrets metadata plus test status.
-- New-project flow: after creation, a pre-start GitHub step; first build waits until passed or skipped.
-- Tests: field counts per request, no card on keyword-only messages, save only after passing test (mocked network), per-project isolation.
-- No paid calls; GitHub checks are free.
+- Detail catalog (src/lib/detail-catalog.ts): per service the fields (label, secret flag, required-when) and a test. Supabase test = reuse existing project-backend test (reach auth/rest health with public key; private key verified with an admin-only call). Unknown services: format check, labelled "not verified live".
+- New-project gate: project gets `setup_state` (pending/connected/skipped); first message waits on the setup card; reuse existing connect/default functions, adding a test-before-save step for the saved default.
+- First-task routing: when the project has no completed build yet, chat.ts forces plan mode (Cloudflare) then the existing approval → selected engine flow.
+- Agent tool `request_details(service, reason, fields)` replaces single-field request_secret; server refuses to show a card unless those fields are missing or failing for this project. Remove any keyword trigger.
+- Brain panel "Saved details" lists project secrets + backend connection metadata with test status; values never shown, sent to models or logged.
+- Tests (mocked network, no cost): box count per service, no card on keyword-only text, save only after passing test, saved default re-tested, first task forced to planning, per-project isolation.

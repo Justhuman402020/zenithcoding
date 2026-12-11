@@ -101,3 +101,5 @@
 - [ ] One real reclone on a site you own (uses E2B time plus planning/build model usage); awaiting your approval.
 - [x] Agent roster: 2nd–5th+ models per provider (max 20), Add as agent / reorder / remove / resume, one task per agent, free-agent dispatch and waiting line, pause-and-move on rate limits within the same provider, stale-write protection, Chats → Agents inbox.
 - [x] One small two-agent live test (paid tokens); awaiting your approval.
+
+- [ ] New-project Supabase setup card, forced Cloudflare first plan, smart detail boxes saved to project Brain (awaiting plan approval)
