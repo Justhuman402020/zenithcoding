@@ -781,7 +781,6 @@ function ProjectEditor() {
   const previewEnvQ = useQuery({
     queryKey: ["preview-env", projectId],
     queryFn: () => getPreviewEnvFn({ data: { projectId } }),
-    enabled: needsBuild,
   });
   const previewEnv = previewEnvQ.data?.env;
   useEffect(() => {
@@ -824,10 +823,17 @@ function ProjectEditor() {
       return `<script${attrs ? ` ${attrs}` : ""} data-from="${src}">${js}\n//# sourceURL=${src}</script>`;
     });
     const navigationBridge = `<script>\n(() => {\n  document.addEventListener('click', (event) => {\n    const link = event.target.closest && event.target.closest('a[href]');\n    if (!link) return;\n    const href = link.getAttribute('href') || '';\n    if (!href || /^(?:[a-z][a-z0-9+.-]*:|\\/\\/|#)/i.test(href)) return;\n    event.preventDefault();\n    parent.postMessage({ type: 'forge-preview-navigate', path: href }, '*');\n  });\n})();\n<\/script>`;
+    // Plain HTML sites read their connected backend from window.FORGE_SUPABASE, as the published page provides.
+    const sbUrl = previewEnv?.["VITE_SUPABASE_URL"];
+    const sbKey = previewEnv?.["VITE_SUPABASE_ANON_KEY"];
+    if (!needsBuild && sbUrl && sbKey) {
+      const tag = `<script>window.FORGE_SUPABASE=${JSON.stringify({ url: sbUrl, anonKey: sbKey }).replace(/</g, "\\u003c")};<\/script>`;
+      html = /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, (m) => `${m}${tag}`) : `${tag}${html}`;
+    }
     const withNav = html.includes("</body>") ? html.replace(/<\/body>/i, `${navigationBridge}</body>`) : `${html}${navigationBridge}`;
     // Project pictures/fonts/media (e.g. /layers/sky.webp) load from the project, not Code Haven's site.
     return injectConsoleBridge(injectPreviewAssets(withNav, sourceFiles));
-  }, [files, previewPath, needsBuild, autoBuild]);
+  }, [files, previewPath, needsBuild, autoBuild, previewEnv]);
 
   useEffect(() => {
     const available = new Set(files.map((file) => normalizeAssetPath(file.path)));

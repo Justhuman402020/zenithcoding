@@ -103,3 +103,4 @@
 - [x] One small two-agent live test (paid tokens); awaiting your approval.
 
 - [ ] New-project Supabase setup card, forced Cloudflare first plan, smart detail boxes saved to project Brain (awaiting plan approval)
+- [ ] Fix blank preview on plain HTML projects using their own backend (done: preview now passes backend details)
