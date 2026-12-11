@@ -19,6 +19,7 @@ export function SupabaseAccountPicker({ projectId, onConnected, onBack }: { proj
   const [token, setToken] = useState("");
   const [ref, setRef] = useState("");
   const [mode, setMode] = useState<"pick" | "create">("pick");
+  const [editKey, setEditKey] = useState(false);
   const [name, setName] = useState("");
   const [orgId, setOrgId] = useState("");
   const [region, setRegion] = useState("eu-central-1");
@@ -45,19 +46,19 @@ export function SupabaseAccountPicker({ projectId, onConnected, onBack }: { proj
   if (acc.isLoading) return <p className="text-xs text-muted-foreground flex items-center gap-2"><Loader2 className="h-3 w-3 animate-spin" /> Checking your Supabase account…</p>;
   const a = acc.data;
 
-  if (!a?.hasToken || a.error) return (
+  if (!a?.hasToken || a.error || editKey) return (
     <div className="space-y-2 text-xs">
       {a?.error ? <p className="text-destructive">{a.error}</p> : null}
       <label className="block space-y-1">
-        <span>Supabase access token</span>
+        <span>Supabase main key (access token)</span>
         <Input type="password" autoComplete="off" placeholder="sbp_…" value={token} onChange={(e) => setToken(e.target.value)} />
         <span className="text-muted-foreground">Make one at supabase.com/dashboard/account/tokens. Saved once, used for all new projects.</span>
       </label>
-      <div className="flex gap-2">{back}
+      <div className="flex gap-2">{editKey ? <Button variant="ghost" className="flex-1" disabled={!!busy} onClick={() => setEditKey(false)}>Cancel</Button> : back}
         <Button className="flex-1 bg-gold-gradient text-primary-foreground" disabled={token.trim().length < 20 || !!busy} onClick={() => run("tok", async () => {
           const r = await saveTok({ data: { token: token.trim() } });
           if (!r.ok) throw new Error(r.error ?? "Token test failed.");
-          setToken(""); await qc.invalidateQueries({ queryKey: ["supabase-account"] });
+          setToken(""); setEditKey(false); await qc.invalidateQueries({ queryKey: ["supabase-account"] });
         })}>{busy === "tok" ? <Loader2 className="h-4 w-4 animate-spin" /> : null} {busy === "tok" ? "Testing…" : "Test & save"}</Button>
       </div>
       {msg ? <p className="text-destructive break-words">{msg}</p> : null}
@@ -72,6 +73,7 @@ export function SupabaseAccountPicker({ projectId, onConnected, onBack }: { proj
         <Button size="sm" variant={mode === "pick" ? "default" : "outline"} onClick={() => setMode("pick")}>Use existing</Button>
         <Button size="sm" variant={mode === "create" ? "default" : "outline"} onClick={() => setMode("create")}>Create new one</Button>
       </div>
+      <button type="button" className="text-primary underline" onClick={() => setEditKey(true)}>Change main key</button>
       {mode === "pick" ? (
         a.projects.length ? (
           <div className="max-h-56 overflow-y-auto space-y-1">

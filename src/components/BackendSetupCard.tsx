@@ -50,8 +50,7 @@ export function BackendSetupCard({ projectId, hasSaved, onDone }: { projectId: s
                 if (r.ok) await finish(); else setMsg(r.error);
               })}>{busy === "accept" ? <Loader2 className="h-4 w-4 animate-spin" /> : null} Accept saved one</Button>
             ) : null}
-            <Button variant="outline" disabled={!!busy} onClick={() => setView("account")}>Pick from my Supabase</Button>
-            <Button variant="outline" disabled={!!busy} onClick={() => setView("new")}>Have new one</Button>
+            <Button variant="outline" disabled={!!busy} onClick={() => setView("account")}>Have new one</Button>
           </div>
           <Button variant="ghost" size="sm" className="w-full text-xs" disabled={!!busy} onClick={() => run("skip", async () => {
             await skip({ data: { projectId } }); onDone();
