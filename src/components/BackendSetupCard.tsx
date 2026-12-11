@@ -4,6 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, Database, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SupabaseAccountPicker } from "@/components/SupabaseAccountPicker";
 import { acceptSavedBackend, saveProjectBackend, skipBackendSetup } from "@/lib/project-backend.functions";
 
 /** New-project step: connect Supabase (saved or new, tested before saving) before work starts. */
@@ -12,7 +13,7 @@ export function BackendSetupCard({ projectId, hasSaved, onDone }: { projectId: s
   const accept = useServerFn(acceptSavedBackend);
   const save = useServerFn(saveProjectBackend);
   const skip = useServerFn(skipBackendSetup);
-  const [view, setView] = useState<"choose" | "new" | "done">("choose");
+  const [view, setView] = useState<"choose" | "new" | "account" | "done">("choose");
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [form, setForm] = useState({ projectUrl: "", anonKey: "", serviceKey: "" });
@@ -49,12 +50,15 @@ export function BackendSetupCard({ projectId, hasSaved, onDone }: { projectId: s
                 if (r.ok) await finish(); else setMsg(r.error);
               })}>{busy === "accept" ? <Loader2 className="h-4 w-4 animate-spin" /> : null} Accept saved one</Button>
             ) : null}
+            <Button variant="outline" disabled={!!busy} onClick={() => setView("account")}>Pick from my Supabase</Button>
             <Button variant="outline" disabled={!!busy} onClick={() => setView("new")}>Have new one</Button>
           </div>
           <Button variant="ghost" size="sm" className="w-full text-xs" disabled={!!busy} onClick={() => run("skip", async () => {
             await skip({ data: { projectId } }); onDone();
           })}>Skip for now</Button>
         </>
+      ) : view === "account" ? (
+        <SupabaseAccountPicker projectId={projectId} onConnected={() => void finish()} onBack={() => setView("choose")} />
       ) : (
         <>
           <label className="block space-y-1 text-xs">
