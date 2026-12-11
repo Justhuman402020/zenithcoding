@@ -75,14 +75,15 @@ export function createIntegrationTools(opts: { projectId: string; userId: string
     }),
     supabase_manage: tool({
       description:
-        "Manage this project's connected Supabase through the Supabase Management API with the owner's main key: auth settings (config/auth), database info, edge functions (functions), storage (storage/buckets), logs, branches and more. path is relative to /v1/projects/{ref}/, e.g. \"config/auth\". Use execute_sql for SQL. Key and secret values are never returned.",
+        "Manage this project's connected Supabase through the Supabase Management API with the owner's main key: auth settings (config/auth), database info, edge functions (functions), storage (storage/buckets), logs, branches and more. path is relative to /v1/projects/{ref}/, e.g. \"config/auth\"; scope account reaches the whole account. Everything is allowed except deleting a Supabase project. Use execute_sql for SQL. Key values are shown as [hidden].",
       inputSchema: z.object({
         method: z.enum(["GET", "POST", "PATCH", "PUT", "DELETE"]),
         path: z.string().min(1).max(300),
         body: z.record(z.string(), z.unknown()).optional(),
+        scope: z.enum(["project", "account"]).optional().describe("project (default): path under /v1/projects/{ref}/. account: path under /v1/, e.g. organizations or projects."),
       }),
-      execute: async ({ method, path, body }) => {
-        const r = await supabaseManage(opts.projectId, method, path, body);
+      execute: async ({ method, path, body, scope }) => {
+        const r = await supabaseManage(opts.projectId, method, path, body, scope ?? "project");
         log("tool.supabase_manage", { ok: r.ok, method, path: path.split("?")[0] });
         return r;
       },
@@ -327,28 +328,38 @@ end $up$;`;
 export function isBareOk(text: string) { return /^\s*\{\s*"ok"\s*:\s*true\s*\}\s*$/.test(text); }
 export function returnsRows(sql: string) { return /^\s*(select|with|values|table)\b/i.test(sql) || /\breturning\b/i.test(sql); }
 
-/** Blocks paths that would reveal keys or delete the whole project. */
-export function manageBlocked(method: string, path: string) {
-  const p = path.replace(/^\/+/, "").toLowerCase();
-  if (!p || p.includes("..") || /^https?:/.test(p)) return "Give a path inside the project, like config/auth.";
-  if (/(^|\/)(api-keys|secrets)(\/|\?|$)/.test(p)) return "Key and secret values stay hidden from agents.";
-  if (method === "DELETE" && /^(database|branches)?\/?$/.test(p)) return "Deleting the whole project is not allowed.";
+/** The one thing agents may never do: delete a Supabase project. Everything else is allowed. */
+export function manageBlocked(method: string, path: string, scope: "project" | "account" = "project") {
+  const p = path.replace(/^\/+/, "").split("?")[0].replace(/\/+$/, "").toLowerCase();
+  if (p.includes("..") || /^https?:/.test(p)) return "Give a path, like config/auth.";
+  if (method === "DELETE" && scope === "project" && p === "") return "Deleting a Supabase project is not allowed.";
+  if (method === "DELETE" && scope === "account" && /^projects\/[^/]+$/.test(p)) return "Deleting a Supabase project is not allowed.";
   return null;
 }
 
-export async function supabaseManage(projectId: string, method: string, path: string, body?: Record<string, unknown>) {
-  const blocked = manageBlocked(method, path);
+export async function supabaseManage(projectId: string, method: string, path: string, body?: Record<string, unknown>, scope: "project" | "account" = "project") {
+  const blocked = manageBlocked(method, path, scope);
   if (blocked) return { ok: false, error: blocked };
-  const url = await projectSecret(projectId, ["SUPABASE_URL", "VITE_SUPABASE_URL"]);
-  const ref = url ? /https?:\/\/([a-z0-9]+)\.supabase\.co/i.exec(url)?.[1] : null;
-  if (!ref) return { ok: false, error: "No Supabase connected. Use list_supabase_projects then connect_supabase_project." };
-  const token = (await projectSecret(projectId, ["SUPABASE_ACCESS_TOKEN"])) ?? (await (await import("./supabase-account.server")).loadAccessToken());
+  const sa = await import("./supabase-account.server");
+  const token = (await projectSecret(projectId, ["SUPABASE_ACCESS_TOKEN"])) ?? (await sa.loadAccessToken());
   if (!token) return { ok: false, error: "No Supabase main key saved. The owner can add it in Admin → Backend connection." };
-  const res = await fetch(`https://api.supabase.com/v1/projects/${ref}/${path.replace(/^\/+/, "")}`, {
+  let base = "https://api.supabase.com/v1";
+  if (scope === "project") {
+    const url = await projectSecret(projectId, ["SUPABASE_URL", "VITE_SUPABASE_URL"]);
+    const ref = url ? /https?:\/\/([a-z0-9]+)\.supabase\.co/i.exec(url)?.[1] : null;
+    if (!ref) return { ok: false, error: "No Supabase connected. Use list_supabase_projects then connect_supabase_project." };
+    base += `/projects/${ref}`;
+  } else if (method === "POST" && /^projects\/?$/.test(path.replace(/^\/+/, ""))) {
+    const orgId = String(body?.["organization_id"] ?? "");
+    if (sa.freeLimitReached(await sa.listProjects(token), orgId)) return { ok: false, error: "That organization already has 2 active projects (the free limit). Ask the owner before anything that could cost money." };
+  }
+  const clean = path.replace(/^\/+/, "");
+  const res = await fetch(`${base}${clean ? `/${clean}` : ""}`, {
     method, headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
     body: body && method !== "GET" ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(20000),
   }).catch((e) => e as Error);
   if (res instanceof Error) return { ok: false, error: "Supabase did not answer in time." };
-  const text = (await res.text()).replace(/(eyJ[\w-]+\.[\w-]+\.[\w-]+|sb_secret_\w+|sbp_\w+)/g, "[hidden]");
+  // Key values never enter the model's context; the agent can still create, rotate and use them through tools.
+  const text = (await res.text()).replace(/(eyJ[\w-]+\.[\w-]+\.[\w-]+|sb_secret_\w+|sb_publishable_\w+|sbp_\w+)/g, "[hidden]");
   return res.ok ? { ok: true, result: text.slice(0, 6000) } : { ok: false, error: `${res.status}: ${text.slice(0, 500)}` };
 }

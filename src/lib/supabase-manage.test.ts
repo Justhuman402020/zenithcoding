@@ -1,7 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { manageBlocked } from "./integration-tools.server";
 describe("manageBlocked", () => {
-  it("hides keys and secrets", () => { expect(manageBlocked("GET", "api-keys?reveal=true")).toBeTruthy(); expect(manageBlocked("GET", "secrets")).toBeTruthy(); });
-  it("refuses deleting the whole project", () => expect(manageBlocked("DELETE", "")).toBeTruthy());
-  it("allows normal settings", () => { expect(manageBlocked("GET", "config/auth")).toBeNull(); expect(manageBlocked("PATCH", "config/auth")).toBeNull(); });
+  it("refuses deleting a Supabase project either way", () => {
+    expect(manageBlocked("DELETE", "")).toBeTruthy();
+    expect(manageBlocked("DELETE", "/", "project")).toBeTruthy();
+    expect(manageBlocked("DELETE", "projects/abcdefghijklmnopqrst", "account")).toBeTruthy();
+  });
+  it("allows everything else", () => {
+    expect(manageBlocked("GET", "api-keys?reveal=true")).toBeNull();
+    expect(manageBlocked("POST", "secrets")).toBeNull();
+    expect(manageBlocked("DELETE", "functions/hello")).toBeNull();
+    expect(manageBlocked("PATCH", "config/auth")).toBeNull();
+    expect(manageBlocked("GET", "organizations", "account")).toBeNull();
+  });
 });
