@@ -1,24 +1,40 @@
-# New projects: Supabase setup first, Cloudflare planning always, smart detail boxes
+# Build agents: question cards and next-step suggestions
 
-Today a project can already connect its own Supabase (Project address, Public key, optional Private key, Test, Connect) and reuse a saved default from Admin → Backend, but only if you open the Backend badge yourself. This makes it part of starting every new project.
+## What you'll get
 
-## What you'll see on a new project
-1. Create a project. Before any work starts, a card appears: **Set up Supabase**.
-   - **Accept saved one** (shown only if you have a saved default): it is tested first; on pass the card says **Successful — Supabase connected**.
-   - **Have new one**: boxes open for exactly what's needed — Project address, Public key, and Private key only when the project needs server-side access. Tap **Test** (or Proceed): Wizard checks they really work. Only on pass are they saved and the project shows **Supabase connected**. On fail it says which box is wrong and keeps the rest.
-   - **Skip**: work starts without Supabase; you are asked again only when a step truly needs it.
-2. **Planning always runs through Cloudflare for a new project's first task**, even if you are in Build mode. You approve the plan, then your selected build engine builds it. Later tasks follow your normal mode.
-3. Everything you save shows in **that project's Brain** under **Saved details** (name, "tested ✓ date", values hidden), with Re-test, Replace and Delete. Each project has its own; nothing is shared unless you pick "Accept saved one".
+**1. Question cards, like mine**
+- When the agent is unsure or needs a quick yes/no, it shows a card in the chat: a short question, 1–4 tappable answers, and an "Other" box where you can type your own answer.
+- Some questions allow picking several answers (for example, which pages to include).
+- The agent marks the answer it is using for now. It keeps working on the parts that don't depend on your answer, and holds the parts that do.
+- Your answer arrives as a normal message. If it differs from what the agent assumed, the agent redoes that part.
+- Several cards can be open at once, one question per card. A card stays answerable after the agent finishes, and also after you close and reopen the app.
+- Asking is required: the agent must ask, never guess, when something only you know is unclear, such as a name, a price, a choice between two designs, or whether something should cost money. It must not ask about things it can find out from the project itself.
 
-## Boxes only when truly needed (any service, later too)
-- The number of boxes matches what that service needs: 1, 2 or 3 boxes, each labelled with where to find it, with the eye button on secret ones.
-- Proceed → live free check → save only on pass.
-- A box appears only when the agent is about to do a specific step that needs a detail that is missing or just failed, and it names the step. Typing words like "API key" or "Supabase" never opens a box. Already saved and passing → no box.
+**2. "What to do next" chips, like the ones in your screenshot**
+- After each finished task, the agent shows 2–4 short tappable suggestions under its reply, such as "Publish and test sign-in" or "Build Phase 2".
+- Suggestions come from the project's own plan and task list, plus anything left unfinished or untested.
+- Tapping a chip puts the text in the message box, so you can edit it before you send. It never starts work by itself.
+- A chip that would cost money is labelled "costs credits" and still needs your normal approval.
 
-## Technical details
-- Detail catalog (src/lib/detail-catalog.ts): per service the fields (label, secret flag, required-when) and a test. Supabase test = reuse existing project-backend test (reach auth/rest health with public key; private key verified with an admin-only call). Unknown services: format check, labelled "not verified live".
-- New-project gate: project gets `setup_state` (pending/connected/skipped); first message waits on the setup card; reuse existing connect/default functions, adding a test-before-save step for the saved default.
-- First-task routing: when the project has no completed build yet, chat.ts forces plan mode (Cloudflare) then the existing approval → selected engine flow.
-- Agent tool `request_details(service, reason, fields)` replaces single-field request_secret; server refuses to show a card unless those fields are missing or failing for this project. Remove any keyword trigger.
-- Brain panel "Saved details" lists project secrets + backend connection metadata with test status; values never shown, sent to models or logged.
-- Tests (mocked network, no cost): box count per service, no card on keyword-only text, save only after passing test, saved default re-tested, first task forced to planning, per-project isolation.
+**3. A task list per project**
+- Each project keeps a short "Open tasks" list in its Brain: done, waiting on you, and next.
+- The agent updates it as it works, and the next-step chips are taken from it.
+
+## How it works (technical)
+
+- New agent tools in `chat-tools.server.ts`:
+  - `ask_question({ header, question, options?[{label, description}], multi_select?, in_use? })` saves a row in a new `agent_questions` table (project, chat, job, status, answer) and returns at once, so the agent keeps working.
+  - `suggest_next({ items[{label, prompt, costs?}] })` saves the suggestions on the assistant message.
+  - `update_tasks({ add?, done?, waiting? })` keeps the task list in a `project_tasks` table.
+- Migration: `agent_questions`, `project_tasks`, and `chat_messages.suggestions` (jsonb). Owner-only row-level security, like the existing project tables.
+- UI:
+  - `QuestionCard.tsx`: options as buttons, an "Other" input, a multi-select mode, and a Send button. Answering sends `<answer header=…>` as a user message and marks the row answered.
+  - `NextStepChips.tsx`: a horizontal scrolling row under the last reply. A tap fills the composer.
+  - A Brain "Open tasks" section.
+- Agent instructions in `chat-agent.server.ts`: ask through the tool instead of in text; one fact per question; check the project first; keep building while waiting; finish with `suggest_next` taken from the task list.
+- A pending answer is replayed into resumed and queued jobs through the saved build payload, so it works when the screen is off.
+- Server rule: a question with more than 4 options, or with several questions in one, is rejected so the agent re-asks properly.
+- Tests: the question payload rules, how an answer turns into the next message, and how suggestions are picked from tasks. No paid model calls.
+
+## Not included
+- Voice answers and image-choice questions. These can be added later.
