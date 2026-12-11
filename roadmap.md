@@ -104,3 +104,5 @@
 
 - [x] New-project Supabase setup card, plan-first, smart detail boxes
 - [x] Fix blank preview on plain HTML projects using their own backend (done: preview now passes backend details)
+
+- [ ] Plan awaiting approval: agent question cards, next-step chips, send-now/queued messages while working, per-project task list
