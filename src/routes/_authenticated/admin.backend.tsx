@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { ArrowLeft, Database, Loader2, Trash2, CheckCircle2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SupabaseMainKeyCard } from "@/components/SupabaseMainKeyCard";
 import {
   getSupabaseConnection,
   saveSupabaseConnection,
@@ -140,6 +141,8 @@ function AdminBackendPage() {
             </p>
           </div>
         </div>
+
+        <SupabaseMainKeyCard />
 
         {isLoading ? (
           <div className="py-16 grid place-items-center text-muted-foreground">

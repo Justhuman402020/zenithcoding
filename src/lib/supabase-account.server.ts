@@ -8,7 +8,7 @@ export async function loadAccessToken(): Promise<string | null> {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   const { decryptSecret } = await import("./secrets-crypto.server");
   const { data } = await supabaseAdmin.from("platform_integration_keys").select("value_encrypted").eq("service", SERVICE).eq("field", "access_token").maybeSingle();
-  if (!data?.value_encrypted) return null;
+  if (!data?.value_encrypted) return process.env.SB_MAIN_ACCESS_TOKEN?.trim() || null;
   try { return await decryptSecret(data.value_encrypted); } catch { return null; }
 }
 
