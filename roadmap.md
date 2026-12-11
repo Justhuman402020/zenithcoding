@@ -103,4 +103,4 @@
 - [x] One small two-agent live test (paid tokens); awaiting your approval.
 
 - [x] New-project Supabase setup card, plan-first, smart detail boxes
-- [ ] Fix blank preview on plain HTML projects using their own backend (done: preview now passes backend details)
+- [x] Fix blank preview on plain HTML projects using their own backend (done: preview now passes backend details)
