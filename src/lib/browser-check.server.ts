@@ -29,7 +29,7 @@ export async function createPreviewToken(userId: string, projectId: string, html
   await supabaseAdmin.from("preview_tokens" as any).delete().lt("expires_at", new Date().toISOString());
   const { error } = await supabaseAdmin.from("preview_tokens" as any).insert({
     token_hash: await sha256(raw), user_id: userId, project_id: projectId,
-    html: injectReporter(html), expires_at: new Date(Date.now() + PREVIEW_TOKEN_TTL_MS).toISOString(),
+    html: injectReporter(await withBackendConfig(projectId, html)), expires_at: new Date(Date.now() + PREVIEW_TOKEN_TTL_MS).toISOString(),
   } as any);
   if (error) throw new Error("Could not prepare the test address");
   return raw;
@@ -88,4 +88,14 @@ async function runScreenshotOne(opts: { userId: string; projectId: string; url: 
     shots.push({ label: s.label, url: path });
   }
   return { ok: true, findings: cleanFindings({}), shots, accountLabel: `ScreenshotOne · ${selected.label}`, durationMs: Date.now() - started, missingPermission: [] };
+}
+
+/** Plain HTML test pages get the project's public Supabase details, as Preview and the published page do. */
+async function withBackendConfig(projectId: string, html: string) {
+  if (html.includes("window.FORGE_SUPABASE=")) return html;
+  const { loadProjectBackend } = await import("./project-backend.server");
+  const backend = await loadProjectBackend(projectId).catch(() => null);
+  if (!backend?.url || !backend.anonKey) return html;
+  const tag = `<script>window.FORGE_SUPABASE=${JSON.stringify({ url: backend.url, anonKey: backend.anonKey }).replace(/</g, "\\u003c")};<\/script>`;
+  return /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, (m) => m + tag) : tag + html;
 }

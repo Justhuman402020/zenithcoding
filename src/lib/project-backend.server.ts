@@ -17,9 +17,20 @@ export async function loadProjectBackend(
     };
     const url = await get("VITE_SUPABASE_URL");
     const anonKey = await get("VITE_SUPABASE_ANON_KEY");
-    if (!url || !anonKey) return null;
+    if (!url || !anonKey || isPrivateKey(anonKey)) return null;
     return { url, anonKey, hasServiceKey: rows.some((r) => r.key === "SUPABASE_SERVICE_ROLE_KEY") };
   } catch {
     return null;
   }
+}
+
+/** A "public" key that is really a private (service_role / secret) key must never reach a page. */
+export function isPrivateKey(key: string) {
+  if (/^sb_secret_/.test(key)) return true;
+  const part = key.split(".")[1];
+  if (!part) return false;
+  try {
+    const json = JSON.parse(atob(part.replace(/-/g, "+").replace(/_/g, "/")));
+    return json?.role === "service_role";
+  } catch { return false; }
 }

@@ -9,6 +9,10 @@ function normalizeUrl(input: string) {
 }
 
 async function probe(url: string, key: string, kind: "public" | "private") {
+  if (kind === "public") {
+    const { isPrivateKey } = await import("./project-backend.server");
+    if (isPrivateKey(key)) return "this is your private (service role) key. Paste the anon/publishable key here instead.";
+  }
   const endpoint = kind === "private" ? `${url}/rest/v1/` : `${url}/auth/v1/settings`;
   try {
     const headers: Record<string, string> = { apikey: key, accept: "application/json" };

@@ -154,7 +154,11 @@ export const getPreviewEnv = createServerFn({ method: "GET" })
     for (const r of rows ?? []) {
       saved.push(r.key);
       if (!r.expose_to_client && !/^(VITE_|NEXT_PUBLIC_|PUBLIC_|REACT_APP_|EXPO_PUBLIC_)/.test(r.key)) continue;
-      try { env[r.key] = await decryptSecret(r.value_encrypted); } catch {}
+      try {
+        const v = await decryptSecret(r.value_encrypted);
+        const { isPrivateKey } = await import("./project-backend.server");
+        if (!isPrivateKey(v)) env[r.key] = v;
+      } catch {}
     }
     return { env, saved };
   });
