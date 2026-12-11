@@ -112,6 +112,9 @@ import { EditorBuildControls } from "@/components/EditorBuildControls";
 import { RecloneFlow } from "@/components/RecloneFlow";
 import { listAgents, queueAgentTask } from "@/lib/agent-roster.functions";
 import { getCollab, pauseInbox, sendToInbox } from "@/lib/agent-collab.functions";
+import { getDraft, saveDraft, clearDraft } from "@/lib/chat-drafts.functions";
+import { draftAction } from "@/lib/draft-handover";
+import { UserRound, X as XIcon } from "lucide-react";
 import { InboxTray, NextStepChips, QuestionCard, type Q as AgentQ } from "@/components/AgentCollab";
 import { commandMode } from "@/lib/brain-skills";
 import { SkillMenu } from "@/components/SkillMenu";
@@ -1059,6 +1062,53 @@ function ProjectEditor() {
     refetchInterval: isBusy ? 3000 : 15000,
   });
 
+  // 👤 hand-over: a typed message saved for this chat shows up on your other devices.
+  const getDraftFn = useServerFn(getDraft);
+  const saveDraftFn = useServerFn(saveDraft);
+  const clearDraftFn = useServerFn(clearDraft);
+  const deviceId = useMemo(() => {
+    if (typeof window === "undefined") return "";
+    let id = localStorage.getItem("ch-device-id");
+    if (!id) { id = crypto.randomUUID(); localStorage.setItem("ch-device-id", id); }
+    return id;
+  }, []);
+  const draftQ = useQuery({
+    queryKey: ["chat-draft", projectId],
+    queryFn: () => getDraftFn({ data: { projectId } }),
+    refetchInterval: 4000,
+    enabled: !!token,
+  });
+  const [draftDismissed, setDraftDismissed] = useState<string | null>(null);
+  const [draftNote, setDraftNote] = useState<"filled" | "offer" | null>(null);
+  const [handingOver, setHandingOver] = useState(false);
+  useEffect(() => {
+    const d = draftQ.data ?? null;
+    const act = draftAction(input, d, deviceId, draftDismissed);
+    if (act === "fill" && d) {
+      setInput(d.content);
+      if (d.attachments.length) setAttachments(d.attachments as any);
+      setDraftDismissed(d.updatedAt);
+      setDraftNote("filled");
+    } else if (act === "offer") setDraftNote("offer");
+    else if (!d) setDraftNote(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draftQ.data, deviceId]);
+  async function handOver() {
+    if (!input.trim() && attachments.length === 0) return;
+    setHandingOver(true);
+    try {
+      await saveDraftFn({ data: { projectId, content: input, attachments: attachments as any[], device: deviceId } });
+      toast.success("Sent to your other devices. Open this chat there to send it.");
+      void draftQ.refetch();
+    } catch { toast.error("Couldn't hand it over. Try again."); }
+    finally { setHandingOver(false); }
+  }
+  function dropDraft() {
+    setDraftNote(null);
+    setDraftDismissed(draftQ.data?.updatedAt ?? null);
+    void clearDraftFn({ data: { projectId } }).then(() => draftQ.refetch());
+  }
+
   // "Test it like a real visitor": opens the preview/published site in Cloudflare's real browser.
   const [browserCheck, setBrowserCheck] = useState<BrowserCheck | null>(null);
   const startVisualCheckFn = useServerFn(startVisualCheck);
@@ -1837,6 +1887,7 @@ function ProjectEditor() {
     const atts = attachments;
     setInput("");
     setAttachments([]);
+    if (draftQ.data) { setDraftNote(null); void clearDraftFn({ data: { projectId } }).then(() => draftQ.refetch()); }
     setNextBuildPrompts([]);
 
     // Busy or paused: never drop the message and never interrupt the current
@@ -2944,6 +2995,17 @@ function ProjectEditor() {
                   className="hidden"
                   onChange={(e) => { onPickFiles(e.target.files); e.target.value = ""; }}
                 />
+                {draftNote && draftQ.data ? (
+                  <div className="mb-1 flex items-center gap-2 rounded-lg border border-border bg-muted/40 px-2 py-1 text-xs">
+                    <UserRound className="h-3.5 w-3.5 shrink-0" />
+                    {draftNote === "offer" ? (
+                      <button type="button" className="min-w-0 flex-1 truncate text-left underline" onClick={() => { const d = draftQ.data!; setInput(d.content); if (d.attachments.length) setAttachments(d.attachments as any); setDraftDismissed(d.updatedAt); setDraftNote("filled"); }}>Use draft from other device</button>
+                    ) : (
+                      <span className="min-w-0 flex-1 truncate">Draft from your other device</span>
+                    )}
+                    <button type="button" aria-label="Throw away draft" className="shrink-0" onClick={dropDraft}><XIcon className="h-3.5 w-3.5" /></button>
+                  </div>
+                ) : null}
                 <div className="w-full min-w-0 rounded-xl border border-input bg-transparent shadow-sm focus-within:ring-1 focus-within:ring-ring">
                   <Textarea
                     ref={inputRef}
@@ -2984,6 +3046,11 @@ function ProjectEditor() {
                       /
                     </Button>
                     <div className="flex-1" />
+                    {input.trim() ? (
+                      <Button type="button" size="icon" variant="ghost" className="h-10 w-10 shrink-0" onClick={handOver} disabled={handingOver} title="Send to my other device" aria-label="Send to my other device">
+                        <UserRound className="h-4 w-4" />
+                      </Button>
+                    ) : null}
                     <ScrolltideTemplates projectId={projectId} disabled={isBusy || !token} initialQuery={scrolltideQuery} openRequested={scrolltideOpen} onBuild={async (draftId, title) => {
                       scrolltideDraftRef.current = draftId;
                       try { await deliverMessage(`Build the approved Scrolltide template: ${title}`, [], "build"); }

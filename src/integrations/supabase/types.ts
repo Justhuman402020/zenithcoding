@@ -823,6 +823,42 @@ export type Database = {
         }
         Relationships: []
       }
+      chat_drafts: {
+        Row: {
+          attachments: NonNullable<Json>
+          content: string
+          from_device: string
+          project_id: string
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          attachments?: NonNullable<Json>
+          content?: string
+          from_device?: string
+          project_id: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          attachments?: NonNullable<Json>
+          content?: string
+          from_device?: string
+          project_id?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "chat_drafts_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "projects"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       chat_jobs: {
         Row: {
           agent_id: string | null
