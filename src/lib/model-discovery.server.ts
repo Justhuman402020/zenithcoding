@@ -20,6 +20,18 @@ export type DiscoveredModel = ModelOption & { curated: boolean; routerDetails?: 
 type CacheEntry = { at: number; models: DiscoveredModel[] };
 const cache = new Map<string, CacheEntry>();
 const TTL_MS = 5 * 60 * 1000;
+/** One slow provider must never hold up the whole model screen. */
+const DISCOVERY_TIMEOUT_MS = 8000;
+
+function withTimeout<T>(work: Promise<T>, fallback: () => T): Promise<T> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(fallback()), DISCOVERY_TIMEOUT_MS);
+    work.then(
+      (value) => { clearTimeout(timer); resolve(value); },
+      () => { clearTimeout(timer); resolve(fallback()); },
+    );
+  });
+}
 
 /** Provider-level credit/limit info, when the provider exposes it. */
 export type ProviderQuota = {
@@ -43,8 +55,8 @@ export async function listProviderModels(
   if (!refresh && cached && Date.now() - cached.at < TTL_MS) return cached.models;
 
   if (/^https:\/\/openrouter\.ai\/api\/v1\/?$/.test(provider.baseURL)) {
-    const response = await fetch(`${provider.baseURL.replace(/\/$/, "")}/models`, { headers: { Authorization: `Bearer ${apiKey}` } });
-    if (!response.ok) return [];
+    const response = await fetch(`${provider.baseURL.replace(/\/$/, "")}/models`, { headers: { Authorization: `Bearer ${apiKey}` }, signal: AbortSignal.timeout(DISCOVERY_TIMEOUT_MS) });
+    if (!response.ok) return cached?.models ?? [];
     const json = await response.json() as { data?: Array<Record<string, any>> };
     const models = catalogModels(json.data ?? []).map((m) => ({ id: m.id, label: m.label, hint: m.description, vision: m.vision, tools: m.supportedParameters.includes("tools"), curated: false, routerDetails: m }));
     cache.set(providerId, { at: Date.now(), models });
@@ -87,6 +99,7 @@ export async function readProviderQuota(providerId: string, apiKey: string): Pro
   try {
     const res = await fetch("https://openrouter.ai/api/v1/key", {
       headers: { Authorization: `Bearer ${apiKey}` },
+      signal: AbortSignal.timeout(DISCOVERY_TIMEOUT_MS),
     });
     if (!res.ok) return null;
     const json = (await res.json()) as {
@@ -122,9 +135,11 @@ export async function discoverAll(keys: ProviderKeys, providerList?: ProviderOpt
           quota: null as ProviderQuota | null,
         };
       }
+      const fallbackModels = () =>
+        cache.get(provider.id)?.models ?? (provider.models.map((m) => ({ ...m, curated: true })) as DiscoveredModel[]);
       const [models, quota] = await Promise.all([
-        listProviderModels(provider.id, key, provider),
-        readProviderQuota(provider.id, key),
+        withTimeout(listProviderModels(provider.id, key, provider), fallbackModels),
+        withTimeout(readProviderQuota(provider.id, key), () => null),
       ]);
       return { provider: provider.id, option: provider, models, quota };
     }),
