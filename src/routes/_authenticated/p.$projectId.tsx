@@ -111,6 +111,8 @@ import { BrainPanel } from "@/components/BrainPanel";
 import { EditorBuildControls } from "@/components/EditorBuildControls";
 import { RecloneFlow } from "@/components/RecloneFlow";
 import { listAgents, queueAgentTask } from "@/lib/agent-roster.functions";
+import { getCollab, pauseInbox, sendToInbox } from "@/lib/agent-collab.functions";
+import { InboxTray, NextStepChips, QuestionCard, type Q as AgentQ } from "@/components/AgentCollab";
 import { commandMode } from "@/lib/brain-skills";
 import { SkillMenu } from "@/components/SkillMenu";
 import { AssetsPanel } from "@/components/AssetsPanel";
@@ -120,7 +122,7 @@ import { getBackendSetup } from "@/lib/project-backend.functions";
 import { ChatModelControls, CLONE_MODE_STORAGE_KEY, VISION_MODEL_STORAGE_KEY } from "@/components/ChatModelControls";
 import { stopChatJobs } from "@/lib/chat-stop.functions";
 import { useServerFn as useStopServerFn, useServerFn } from "@tanstack/react-start";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Sheet,
   SheetContent,
@@ -472,6 +474,10 @@ function ProjectEditor() {
   // Plan first (think + approve) or build straight away.
   const listAgentsFn = useServerFn(listAgents);
   const queueAgentTaskFn = useServerFn(queueAgentTask);
+  const queryClient = useQueryClient();
+  const getCollabFn = useServerFn(getCollab);
+  const sendToInboxFn = useServerFn(sendToInbox);
+  const pauseInboxFn = useServerFn(pauseInbox);
   const [mode, setMode] = useState<EditorBuildMode>("build");
   const modeRef = useRef<EditorBuildMode>("build");
   const [openaiBuild, setOpenaiBuild] = useState(false);
@@ -1047,6 +1053,11 @@ function ProjectEditor() {
   const isStreaming = status === "submitted" || status === "streaming";
   // Busy = this device is streaming, or another device/earlier run is working.
   const isBusy = isStreaming || !!remoteWorking;
+  const collab = useQuery({
+    queryKey: ["agent-collab", projectId],
+    queryFn: () => getCollabFn({ data: { projectId } }),
+    refetchInterval: isBusy ? 3000 : 15000,
+  });
 
   // "Test it like a real visitor": opens the preview/published site in Cloudflare's real browser.
   const [browserCheck, setBrowserCheck] = useState<BrowserCheck | null>(null);
@@ -1352,6 +1363,7 @@ function ProjectEditor() {
 
   const handleStop = useCallback(() => {
     userStoppedRef.current = true;
+    void pauseInboxFn({ data: { projectId } }).catch(() => {});
     setSwitchCountdown(null);
     setTimeout(() => {
       userStoppedRef.current = false;
@@ -1779,6 +1791,15 @@ function ProjectEditor() {
   const slashMatch = /^\s*\/([\w-]*)$/.exec(input);
   const showSkillMenu = skillMenuOpen || (!!slashMatch && input !== dismissedSlash);
 
+  // An answer reaches a running task at its next step; otherwise it starts the next turn.
+  async function sendAnswer(m: string) {
+    if (isBusy) {
+      const r = await sendToInboxFn({ data: { projectId, content: m, mode: "now" } }).catch(() => ({ held: false }));
+      if (r.held) { void queryClient.invalidateQueries({ queryKey: ["agent-collab", projectId] }); return; }
+    }
+    await deliverMessage(m, []);
+  }
+
   async function handleSend(e: React.FormEvent) {
     e.preventDefault();
     const text = input.trim();
@@ -1822,17 +1843,12 @@ function ProjectEditor() {
     // build — line it up and send it the moment Forge is free again.
     // A pause can only hold an existing queue. An empty, stale pause flag must
     // never swallow the next instruction.
-    // Busy with extra agents for this provider: hand the task to the next free agent right away.
-    if (isBusy && !atts.length && modeRef.current === "build" && commandMode(text, "build") === "build") {
-      const agentEngine = openaiBuildRef.current ? "openai" : claudeBuildRef.current ? "claude" : "openrouter";
+    // Busy: the running task takes the message (queued; Send now delivers it at the next step), so nothing starts twice.
+    if (isBusy && !atts.length) {
       try {
-        const roster = await listAgentsFn();
-        if (roster.agents.filter((a) => a.engine === agentEngine).length >= 2) {
-          const r = await queueAgentTaskFn({ data: { projectId, engine: agentEngine, prompt: text } });
-          toast.success(r.started ? "Started on another free agent — see Chats → Agents" : "All agents are busy — this task is waiting in line (Chats → Agents)");
-          return;
-        }
-      } catch { /* fall back to the normal line below */ }
+        const r = await sendToInboxFn({ data: { projectId, content: text } });
+        if (r.held) { void queryClient.invalidateQueries({ queryKey: ["agent-collab", projectId] }); return; }
+      } catch { /* fall back to the local line below */ }
     }
     if (isBusy || (queuePaused && queue.length > 0)) {
       setQueue((cur) => [...cur, { id: crypto.randomUUID(), text, attachments: atts, mode: modeRef.current }]);
@@ -2712,23 +2728,12 @@ function ProjectEditor() {
                   Continue where you left off{lastProgress.lastRequest ? ` — "${lastProgress.lastRequest.slice(0, 80)}"` : ""}
                 </button>
               ) : null}
-              {nextBuildPrompts.length > 0 && !isBusy ? (
-                <div className="flex flex-wrap gap-2">
-                  {nextBuildPrompts.map((chip) => (
-                    <button
-                      key={chip}
-                      type="button"
-                      onClick={() => {
-                        setInput(chip);
-                        setNextBuildPrompts([]);
-                        inputRef.current?.focus();
-                      }}
-                      className="rounded-full border border-primary/40 bg-primary/5 px-3 py-1.5 text-xs text-primary hover:bg-primary/10 transition-colors"
-                    >
-                      {chip}
-                    </button>
-                  ))}
-                </div>
+              {collab.data?.questions.map((q: AgentQ) => (
+                <QuestionCard key={q.id} projectId={projectId} q={q} onAnswer={(m) => void sendAnswer(m)} />
+              ))}
+              {isBusy && collab.data?.inbox.length ? <InboxTray projectId={projectId} items={collab.data.inbox} /> : null}
+              {!isBusy && collab.data?.suggestions.length ? (
+                <NextStepChips items={collab.data.suggestions} onPick={(p) => { setInput(p); inputRef.current?.focus(); }} />
               ) : null}
               {(() => {
                 const last = [...messages].reverse().find((message) => message.role === "assistant");

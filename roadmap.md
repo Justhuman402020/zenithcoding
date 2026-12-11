@@ -105,4 +105,4 @@
 - [x] New-project Supabase setup card, plan-first, smart detail boxes
 - [x] Fix blank preview on plain HTML projects using their own backend (done: preview now passes backend details)
 
-- [ ] Plan awaiting approval: question cards, fresh 5–6 next-step chips from last work (no repeats), send-now/queued messages, per-project task list
+- [x] Question cards, fresh next-step chips, send-now/queued messages, per-project task list (built; needs a live run on the owner's device)

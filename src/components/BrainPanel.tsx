@@ -1,6 +1,7 @@
 import { useServerFn } from "@tanstack/react-start";
 import { useQuery } from "@tanstack/react-query";
 import { listSavedDetails } from "@/lib/project-backend.functions";
+import { getCollab } from "@/lib/agent-collab.functions";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
@@ -76,6 +77,7 @@ export function BrainPanel({ projectId }: { projectId: string }) {
         <p className="text-xs text-muted-foreground">Image readers save their layout and styling notes here before the coding model builds.</p>
         <div className="space-y-2">{visualBriefs.map((item) => <details key={item.id} className="rounded-md border bg-card/40 px-3 py-2 text-xs"><summary className="cursor-pointer font-medium">{item.source_name || "Attached image"} · {item.vision_model}</summary><p className="mt-2 whitespace-pre-wrap text-muted-foreground">{item.brief}</p></details>)}</div>
       </section> : null}
+      <OpenTasks projectId={projectId} />
       <SavedDetails projectId={projectId} />
       <section className="space-y-2">
         <h2 className="text-sm font-semibold text-foreground">Saved presets</h2>
@@ -111,6 +113,31 @@ function SavedDetails({ projectId }: { projectId: string }) {
           </li>
         ))}</ul>
       )}
+    </section>
+  );
+}
+
+function OpenTasks({ projectId }: { projectId: string }) {
+  const get = useServerFn(getCollab);
+  const { data } = useQuery({ queryKey: ["agent-collab", projectId], queryFn: () => get({ data: { projectId } }) });
+  const tasks = (data?.tasks ?? []) as { id: string; title: string; status: string; reason: string }[];
+  const groups = [["waiting", "Waiting on you"], ["open", "Next"], ["done", "Done"]] as const;
+  return (
+    <section className="space-y-2">
+      <h2 className="text-sm font-semibold text-foreground">Open tasks</h2>
+      {tasks.length === 0 ? <p className="text-xs text-muted-foreground">The agent adds tasks here as it works.</p> : groups.map(([k, label]) => {
+        const list = tasks.filter((t) => t.status === k);
+        return list.length ? (
+          <div key={k} className="space-y-1">
+            <p className="text-[11px] uppercase text-muted-foreground">{label}</p>
+            <ul className="space-y-1">{list.map((t) => (
+              <li key={t.id} className={`rounded-md border bg-card/40 px-3 py-2 text-xs ${k === "done" ? "text-muted-foreground line-through" : ""}`}>
+                {t.title}{t.reason ? <span className="block text-muted-foreground no-underline">{t.reason}</span> : null}
+              </li>
+            ))}</ul>
+          </div>
+        ) : null;
+      })}
     </section>
   );
 }

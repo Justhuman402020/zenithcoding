@@ -76,6 +76,54 @@ export type Database = {
         }
         Relationships: []
       }
+      agent_inbox: {
+        Row: {
+          attachments: NonNullable<Json>
+          content: string
+          created_at: string
+          id: string
+          job_id: string | null
+          mode: string
+          position: number
+          project_id: string
+          status: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          attachments?: NonNullable<Json>
+          content: string
+          created_at?: string
+          id?: string
+          job_id?: string | null
+          mode?: string
+          position?: number
+          project_id: string
+          status?: string
+          user_id: string
+        }
+        Update: {
+          attachments?: NonNullable<Json>
+          content?: string
+          created_at?: string
+          id?: string
+          job_id?: string | null
+          mode?: string
+          position?: number
+          project_id?: string
+          status?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "agent_inbox_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "projects"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       agent_intel_settings: {
         Row: {
           capture_content: boolean
@@ -146,6 +194,60 @@ export type Database = {
           user_id?: string
         }
         Relationships: []
+      }
+      agent_questions: {
+        Row: {
+          answer: string | null
+          answered_at: string | null
+          created_at: string
+          header: string
+          id: string
+          job_id: string | null
+          multi: boolean
+          options: NonNullable<Json>
+          project_id: string
+          question: string
+          status: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          answer?: string | null
+          answered_at?: string | null
+          created_at?: string
+          header: string
+          id?: string
+          job_id?: string | null
+          multi?: boolean
+          options?: NonNullable<Json>
+          project_id: string
+          question: string
+          status?: string
+          user_id: string
+        }
+        Update: {
+          answer?: string | null
+          answered_at?: string | null
+          created_at?: string
+          header?: string
+          id?: string
+          job_id?: string | null
+          multi?: boolean
+          options?: NonNullable<Json>
+          project_id?: string
+          question?: string
+          status?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "agent_questions_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "projects"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       agent_queue: {
         Row: {
@@ -749,6 +851,7 @@ export type Database = {
           rounds: number
           status: string
           steps_done: number
+          stop_requested: boolean
           tokens_in: number
           tokens_out: number
           trace_id: string | null
@@ -790,6 +893,7 @@ export type Database = {
           rounds?: number
           status?: string
           steps_done?: number
+          stop_requested?: boolean
           tokens_in?: number
           tokens_out?: number
           trace_id?: string | null
@@ -830,6 +934,7 @@ export type Database = {
           rounds?: number
           status?: string
           steps_done?: number
+          stop_requested?: boolean
           tokens_in?: number
           tokens_out?: number
           trace_id?: string | null
@@ -860,6 +965,7 @@ export type Database = {
           id: string
           project_id: string
           role: string
+          suggestions: Json | null
           user_id: string
         }
         ComputedFields: never
@@ -869,6 +975,7 @@ export type Database = {
           id?: string
           project_id: string
           role: string
+          suggestions?: Json | null
           user_id: string
         }
         Update: {
@@ -877,6 +984,7 @@ export type Database = {
           id?: string
           project_id?: string
           role?: string
+          suggestions?: Json | null
           user_id?: string
         }
         Relationships: [
@@ -1825,6 +1933,51 @@ export type Database = {
           user_id?: string
         }
         Relationships: []
+      }
+      project_tasks: {
+        Row: {
+          created_at: string
+          id: string
+          project_id: string
+          reason: string | null
+          source_message: string | null
+          status: string
+          title: string
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          id?: string
+          project_id: string
+          reason?: string | null
+          source_message?: string | null
+          status?: string
+          title: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          project_id?: string
+          reason?: string | null
+          source_message?: string | null
+          status?: string
+          title?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "project_tasks_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "projects"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       project_transfers: {
         Row: {

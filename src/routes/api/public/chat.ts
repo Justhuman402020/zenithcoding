@@ -740,6 +740,10 @@ export const Route = createFileRoute("/api/public/chat")({
           ...createSecretTools(createSupabaseSecretStore(supabase, projectId), trace),
           ...((/models\.github\.ai/i.test(pick.baseURL) ? {} : integrationTools) as typeof integrationTools),
         };
+        const collabHolder: { suggestions: import("@/lib/next-steps").Suggestion[] | null } = { suggestions: null };
+        const collabChecks: string[] = [];
+        const collabTools = (await import("@/lib/agent-collab.server")).createCollabTools({ projectId, userId, jobId, checks: collabChecks, holder: collabHolder });
+        Object.assign(allTools, collabTools);
         // Plan mode is read-only: it can look at the project but never change it.
         const tools = planMode
           ? ({
@@ -751,7 +755,10 @@ export const Route = createFileRoute("/api/public/chat")({
               web_search: integrationTools.web_search,
               search_images: integrationTools.search_images,
               ...createAgentTools({ projectId, origin: visualArgs.origin, trace, readOnly: true, keepAlive: () => alive.ping() }),
-            } as typeof allTools)
+              ask_question: collabTools.ask_question,
+              suggest_next: collabTools.suggest_next,
+              update_tasks: collabTools.update_tasks,
+            } as unknown as typeof allTools)
           : allTools;
 
         // Brief the model on what this project IS. Chat history gets compacted
@@ -1000,6 +1007,7 @@ export const Route = createFileRoute("/api/public/chat")({
         let pausedAtKey: number | null = null;
         let stopNote: string | null = null;
         const ledger: any[] = [];
+        let lastFinalText = "";
         const runJob = async (rawWriter?: { merge: (s: ReadableStream<any>) => void; write: (c: any) => void }) => {
           const writer = safeWriter(rawWriter);
           let finalReason: string | undefined;
@@ -1085,6 +1093,25 @@ export const Route = createFileRoute("/api/public/chat")({
             const callStarted = Date.now();
             let firstTokenAt: number | null = null;
             const streamStartedAt = Date.now();
+            const injected: { at: number; msg: any }[] = [];
+            const basePrepare = (opts: any): any => {
+                createPrepareStep(needsFileChange, trace)(opts);
+                const editNote = (lookOnlyAction(stepsWithoutEdit, needsFileChange) === "nudge" ? `\n\n${LOOK_ONLY_NOTE}` : "") + (stalled ? `\n\n${STALL_NOTE}` : "");
+                stalled = false;
+                if (!cfPool) return editNote ? { system: systemPrompt + editNote } : undefined;
+                const total = Math.round(baseNeurons + attemptNeurons);
+                // Preflight guard: never send a call whose worst case could pass 9,500.
+                const lastCost = stepCosts.length ? Math.max(stepCosts[stepCosts.length - 1]!, stepCosts.reduce((a, b) => a + b, 0) / stepCosts.length) * 1.25 : 500;
+                if (editorAuto && (total >= 9000 || !preflightAllowed(total, lastCost))) {
+                  handoff = true;
+                  trace.log("pool.preflight_block", { detail: { total, projected: total + lastCost, max: PREFLIGHT_MAX } });
+                  attemptAbort.abort();
+                  return undefined;
+                }
+                return {
+                  system: `${systemPrompt}\n\n## Neuron budget (this key)\nStarted at ${Math.round(baseNeurons)}, used this turn ${Math.round(attemptNeurons)}, now ${total} of the 9,000 soft cap (${Math.max(0, 9000 - total)} left). Finish each step completely; if close to 9,000, end the current step cleanly so the next key can continue.${editNote}${baton.items.length || baton.keyLog.length ? `\n\n${batonNote(baton, `Key #${keyNo(current.ref.provider)}`)}` : ""}`,
+                };
+              };
             const result = streamText({
               model,
               ...(current.ref.provider === "build-openai" && requestedEffort !== "auto" && effortSupported("openai", current.ref.model) ? { providerOptions: { openai: { reasoningEffort: requestedEffort } } } : {}),
@@ -1117,6 +1144,7 @@ export const Route = createFileRoute("/api/public/chat")({
                   const name = String(c?.toolName ?? "tool");
                   last = `${name.replace(/_/g, " ")}${typeof path === "string" ? ` ${path}` : ""}`;
                   recentCalls.push(`${name}:${JSON.stringify(c?.input ?? c?.args ?? {}).slice(0, 400)}`);
+                  if (/inspect_preview|browser|build_check|typecheck|run_tests/.test(name) && !collabChecks.includes(name)) collabChecks.push(name, name.replace(/_/g, " "));
                 }
                 if (cfPool) {
                   const counted = countCallSync({ model: current.ref.model, inputTokens: step?.usage?.inputTokens, outputTokens: step?.usage?.outputTokens, chars: String(step?.text ?? "").length });
@@ -1145,23 +1173,21 @@ export const Route = createFileRoute("/api/public/chat")({
                 const neuronNote = cfPool ? ` · ${(Math.round(baseNeurons + attemptNeurons) / 1000).toFixed(1)}k/9k Neurons` : "";
                 setProgress(`Step ${stepNo}${last ? ` · ${last}` : " · thinking"} · ${progressModel.files.size} file(s) changed${neuronNote}`);
               },
-              prepareStep: (opts: any) => {
-                createPrepareStep(needsFileChange, trace)(opts);
-                const editNote = (lookOnlyAction(stepsWithoutEdit, needsFileChange) === "nudge" ? `\n\n${LOOK_ONLY_NOTE}` : "") + (stalled ? `\n\n${STALL_NOTE}` : "");
-                stalled = false;
-                if (!cfPool) return editNote ? { system: systemPrompt + editNote } : undefined;
-                const total = Math.round(baseNeurons + attemptNeurons);
-                // Preflight guard: never send a call whose worst case could pass 9,500.
-                const lastCost = stepCosts.length ? Math.max(stepCosts[stepCosts.length - 1]!, stepCosts.reduce((a, b) => a + b, 0) / stepCosts.length) * 1.25 : 500;
-                if (editorAuto && (total >= 9000 || !preflightAllowed(total, lastCost))) {
-                  handoff = true;
-                  trace.log("pool.preflight_block", { detail: { total, projected: total + lastCost, max: PREFLIGHT_MAX } });
-                  attemptAbort.abort();
-                  return undefined;
+              prepareStep: async (opts: any) => {
+                const base = basePrepare(opts);
+                if (jobId) {
+                  const { takeNowMessages } = await import("@/lib/agent-collab.server");
+                  const { NOW_NOTE } = await import("@/lib/agent-collab");
+                  for (const m of await takeNowMessages(jobId).catch(() => [])) {
+                    injected.push({ at: opts.messages.length, msg: { role: "user", content: `${NOW_NOTE}\n\n${m.content}` } });
+                    await supabaseAdmin.from("chat_messages").insert({ project_id: projectId, user_id: userId, role: "user", content: m.content });
+                    trace.log("inbox.now", { detail: { id: m.id } });
+                  }
                 }
-                return {
-                  system: `${systemPrompt}\n\n## Neuron budget (this key)\nStarted at ${Math.round(baseNeurons)}, used this turn ${Math.round(attemptNeurons)}, now ${total} of the 9,000 soft cap (${Math.max(0, 9000 - total)} left). Finish each step completely; if close to 9,000, end the current step cleanly so the next key can continue.${editNote}${baton.items.length || baton.keyLog.length ? `\n\n${batonNote(baton, `Key #${keyNo(current.ref.provider)}`)}` : ""}`,
-                };
+                if (!injected.length) return base;
+                const msgs = [...opts.messages];
+                for (const it of [...injected].sort((a, b) => b.at - a.at)) msgs.splice(Math.min(it.at, msgs.length), 0, it.msg);
+                return { ...(base ?? {}), messages: msgs };
               },
               stopWhen: [
                 stepCountIs(STEP_LIMIT),
@@ -1524,7 +1550,9 @@ export const Route = createFileRoute("/api/public/chat")({
                 completed_at: new Date().toISOString(),
               }).eq("id", jobId);
             }
-            if (!planMode) await supabaseAdmin.from("chat_messages").insert({ project_id: projectId, user_id: userId, role: "assistant", content: finalText + `\n\n<!-- worklog -->\n${jobId ? `<!-- run:${jobId} -->\n` : ""}${timeline.slice(-200).map((t) => `- ${t}`).join("\n")}${progressModel.files.size ? `\n\nFiles changed:\n${[...progressModel.files].map((f) => `- \`${f}\``).join("\n")}` : ""}` });
+            lastFinalText = finalText;
+            if (collabHolder.suggestions?.length) writer?.write({ type: "message-metadata", messageMetadata: { suggestions: collabHolder.suggestions } });
+            if (!planMode) await supabaseAdmin.from("chat_messages").insert({ project_id: projectId, user_id: userId, role: "assistant", suggestions: collabHolder.suggestions as any, content: finalText + `\n\n<!-- worklog -->\n${jobId ? `<!-- run:${jobId} -->\n` : ""}${timeline.slice(-200).map((t) => `- ${t}`).join("\n")}${progressModel.files.size ? `\n\nFiles changed:\n${[...progressModel.files].map((f) => `- \`${f}\``).join("\n")}` : ""}` });
             await saveProgress({
               status: truncated ? "unfinished" : "finished",
               lastRequest: lastUserText.slice(0, 600),
@@ -1562,6 +1590,20 @@ export const Route = createFileRoute("/api/public/chat")({
               at: new Date().toISOString(),
             });
             if (!userStopped && writer) writer.write({ type: "error", errorText: reason });
+          }
+          // Queued messages sent while working run next in this same job, in order, so each gets its own reply.
+          if (outcome === "finished" && jobId && !planMode && !userStopped) {
+            const { takeNextQueued } = await import("@/lib/agent-collab.server");
+            const next = await takeNextQueued(jobId).catch(() => null);
+            if (next) {
+              await supabaseAdmin.from("chat_messages").insert({ project_id: projectId, user_id: userId, role: "user", content: next.content });
+              await supabaseAdmin.from("chat_jobs").update({ status: "running", progress: "Working on your next message", completed_at: null }).eq("id", jobId);
+              carried.push({ role: "assistant", content: lastFinalText || "Done." }, { role: "user", content: next.content });
+              replyTexts.length = 0;
+              collabHolder.suggestions = null;
+              trace.log("inbox.queued", { detail: { id: next.id } });
+              return runJob(rawWriter);
+            }
           }
           if (writer) writer.write({ type: "finish" });
           void browserSession.close();
