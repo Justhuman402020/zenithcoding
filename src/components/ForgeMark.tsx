@@ -1,4 +1,4 @@
-import mark from "@/assets/forge-mark.png";
+import mark from "@/assets/wizard-icon-512.png.asset.json";
 
 export function ForgeMark({
   className = "h-8 w-8",
@@ -9,8 +9,8 @@ export function ForgeMark({
 }) {
   return (
     <img
-      src={mark}
-      alt="Forge"
+      src={mark.url}
+      alt="Wizard"
       width={64}
       height={64}
       loading="lazy"
@@ -21,6 +21,6 @@ export function ForgeMark({
 
 export function ForgeWordmark({ className = "" }: { className?: string }) {
   return (
-    <span className={`font-display tracking-tight text-gold ${className}`}>Forge</span>
+    <span className={`font-display tracking-tight text-gold ${className}`}>Wizard</span>
   );
 }
