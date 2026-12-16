@@ -12,13 +12,16 @@ const Input = React.forwardRef<HTMLInputElement, React.ComponentProps<"input">>(
     if (type !== "password") {
       return <input type={type} className={cn(base, className)} ref={ref} {...props} />;
     }
+    const fieldLabel = typeof props["aria-label"] === "string" ? props["aria-label"] : "password";
+    const visibilityLabel = `${shown ? "Hide" : "Show"} ${fieldLabel}`;
     return (
       <div className="relative w-full min-w-0 flex-1">
         <input type={shown ? "text" : "password"} className={cn(base, className, "pr-10")} ref={ref} {...props} />
         <button
           type="button"
           onClick={() => setShown((s) => !s)}
-          aria-label={shown ? "Hide password" : "Show password"}
+          aria-label={visibilityLabel}
+          title={visibilityLabel}
           className="absolute inset-y-0 right-0 flex w-10 items-center justify-center text-muted-foreground hover:text-foreground"
           tabIndex={-1}
         >
