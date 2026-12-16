@@ -32,7 +32,11 @@ export type DirectBuildEngine = EditorBuildEngine | "ollama";
 export type DirectBuildModel = { id: string; name: string; created: string | null };
 
 export function isDirectBuildProvider(value: string): value is DirectBuildProvider {
-  return value in DIRECT_BUILD_CONFIG;
+  return Object.prototype.hasOwnProperty.call(DIRECT_BUILD_CONFIG, value);
+}
+
+export function isEditorBuildEngine(value: string | null): value is EditorBuildEngine {
+  return value === "openrouter" || value === "openai" || value === "claude" || isDirectBuildProvider(value ?? "");
 }
 
 export function buildEngineLabel(engine: EditorBuildEngine): string {

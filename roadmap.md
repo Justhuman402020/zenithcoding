@@ -106,3 +106,6 @@
 - [x] Fix blank preview on plain HTML projects using their own backend (done: preview now passes backend details)
 
 - [x] Question cards, fresh next-step chips, send-now/queued messages, per-project task list (built; needs a live run on the owner's device)
+
+- [x] Add Grok (xAI), Perplexity and Kimi build engines with encrypted tested keys, owner-only reveal/copy, complete model catalogs, model selection, agent rosters, explicit approval and resume snapshots. Preview build OK; targeted free tests pass.
+- [ ] Verify real key activation and an approved build for each new engine: needs the owner's provider keys and separate approval for billed inference; use only mocked free checks during implementation.

@@ -5,12 +5,10 @@ import { Loader2, Square, X } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
-import { ordinal } from "@/lib/agent-roster";
+import { agentEngineLabel, ordinal } from "@/lib/agent-roster";
 import { cancelQueued, listAgents, setAgentLimit, stopAgentTask } from "@/lib/agent-roster.functions";
 
 type Roster = Awaited<ReturnType<typeof listAgents>>;
-const NAMES = { openrouter: "OpenRouter", openai: "ChatGPT", claude: "Claude" } as const;
-
 const money = (n: number) => `$${n < 0.01 ? n.toFixed(4) : n.toFixed(2)}`;
 
 /** Every agent with its live state and task, plus work waiting for a free agent. */
@@ -42,8 +40,8 @@ export function AgentsInbox() {
     {totalTokens > 0 && <p className="text-xs text-muted-foreground">All agents: {totalTokens.toLocaleString()} tokens · {money(totalCost)} reported cost</p>}
     {engines.length > 0 && <div className="flex flex-wrap gap-3 rounded-md border border-border p-2 text-xs">
       {engines.map((e) => <label key={e} className="flex items-center gap-1.5">
-        <span>{NAMES[e]} at once</span>
-        <select className="rounded border border-border bg-background px-1 py-0.5" value={roster.limits[e] ?? ""} aria-label={`${NAMES[e]} agents working at once`}
+        <span>{agentEngineLabel(e)} at once</span>
+        <select className="rounded border border-border bg-background px-1 py-0.5" value={roster.limits[e] ?? ""} aria-label={`${agentEngineLabel(e)} agents working at once`}
           onChange={(ev) => void saveLimit({ data: { engine: e, max: ev.target.value ? Number(ev.target.value) : null } }).then(() => { toast.success("Limit saved"); return load().then(setRoster); }).catch(() => toast.error("Could not save the limit"))}>
           <option value="">No limit</option>
           {Array.from({ length: roster.agents.filter((a) => a.engine === e).length }, (_, i) => i + 1).map((n) => <option key={n} value={n}>{n}</option>)}
@@ -55,7 +53,7 @@ export function AgentsInbox() {
       const secs = a.job?.started ? Math.max(0, Math.round((Date.now() - new Date(a.job.started).getTime()) / 1000)) : 0;
       return <li key={a.id} className="space-y-1 rounded-lg border border-border p-3">
         <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
-          <p className="min-w-0 truncate text-sm font-medium">{ordinal(a.slot)} {NAMES[a.engine]} · {a.model}</p>
+          <p className="min-w-0 truncate text-sm font-medium">{ordinal(a.slot)} {agentEngineLabel(a.engine)} · {a.model}</p>
           <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] ${a.state === "working" ? "bg-primary/15 text-primary" : a.state === "paused" ? "bg-destructive/15 text-destructive" : "bg-muted text-muted-foreground"}`}>{a.state === "working" ? "Working" : a.state === "paused" ? "Paused" : "Ready"}</span>
         </div>
         <p className="text-[11px] text-muted-foreground">{a.totals.tasks} tasks done · {a.totals.tokens.toLocaleString()} tokens · {a.totals.costUsd ? `${money(a.totals.costUsd)} reported` : "cost not reported"}</p>
@@ -74,7 +72,7 @@ export function AgentsInbox() {
       <p className="text-xs font-medium">Waiting for an agent</p>
       {roster.queue.map((q, i) => <div key={q.id} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 rounded-md border border-dashed border-border p-2 text-xs">
         <span className="font-mono text-primary">#{i + 1}</span>
-        <span className="min-w-0 break-words text-muted-foreground"><span className="text-foreground">{q.project.name}</span> · {NAMES[q.engine]} · {q.prompt}</span>
+        <span className="min-w-0 break-words text-muted-foreground"><span className="text-foreground">{q.project.name}</span> · {agentEngineLabel(q.engine)} · {q.prompt}</span>
         <Button size="icon" variant="ghost" className="h-7 w-7" aria-label="Cancel waiting task" onClick={() => void cancel({ data: { id: q.id } })}><X className="h-3.5 w-3.5" /></Button>
       </div>)}
     </div>}

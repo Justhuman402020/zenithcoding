@@ -397,20 +397,25 @@ export const Route = createFileRoute("/api/public/chat")({
         const { directBuildProvider, ollamaBuildAllowed } = await import("@/lib/openai-build");
         const directProvider = directBuildProvider(request.headers.get("x-forge-build-provider"), existingJob?.engine_provider);
         if (!planMode && directProvider === "ollama" && !ollamaBuildAllowed(isResume, existingJob?.engine_provider)) {
-          return fail(424, "Ollama is chat-only now. Choose OpenRouter, Claude, or ChatGPT for builds.");
+          return fail(424, "Ollama is chat-only now. Choose OpenRouter, ChatGPT, Claude, Grok, Perplexity, or Kimi for builds.");
         }
         const ollamaBuild = !editorAuto && !planMode && directProvider === "ollama";
         // Owner's Claude build switch: Build and Image build go straight to the selected Claude model; never Plan, never a fallback.
         const claudeBuild = !editorAuto && !planMode && directProvider === "claude";
         const openaiBuild = !editorAuto && !planMode && directProvider === "openai";
-        const effortEngine = openaiBuild ? "openai" : claudeBuild ? "claude" : "openrouter";
+        const xaiBuild = !editorAuto && !planMode && directProvider === "xai";
+        const perplexityBuild = !editorAuto && !planMode && directProvider === "perplexity";
+        const kimiBuild = !editorAuto && !planMode && directProvider === "kimi";
+        const additionalDirectProvider = directProvider === "xai" || directProvider === "perplexity" || directProvider === "kimi" ? directProvider : null;
+        const additionalDirectBuild = additionalDirectProvider !== null && !editorAuto && !planMode;
+        const effortEngine = openaiBuild ? "openai" : claudeBuild ? "claude" : xaiBuild ? "xai" : perplexityBuild ? "perplexity" : kimiBuild ? "kimi" : "openrouter";
         let requestedEffort = parseEffort(request.headers.get("x-forge-effort"));
         if (!isResume && !request.headers.has("x-forge-effort") && !planMode && !editorAuto) {
           const { data: prefs, error: prefsError } = await supabase.from("user_settings").select("build_efforts").eq("user_id", userId).maybeSingle();
           if (prefsError) return fail(503, "Could not load saved effort settings");
           requestedEffort = normalizeEfforts(prefs?.build_efforts)[effortEngine];
         }
-        if (planMode || editorAuto || claudeBuild) requestedEffort = "auto";
+        if (planMode || editorAuto || claudeBuild || additionalDirectBuild) requestedEffort = "auto";
         // Persist the chosen effort in every recovery payload before inference.
         const effortHeaders = new Headers(request.headers);
         effortHeaders.set("x-forge-effort", requestedEffort);
@@ -424,8 +429,8 @@ export const Route = createFileRoute("/api/public/chat")({
         const engineRef = existingJob?.engine_provider && existingJob.engine_model ? { provider: existingJob.engine_provider, model: existingJob.engine_model } : selection.ref;
         if (jobId) await supabaseAdmin.from("chat_jobs").update({ build_engine: selection.engine, engine_provider: engineRef?.provider ?? null, engine_model: engineRef?.model ?? null, status: "running" }).eq("id", jobId);
         // One task per agent: a build takes the lowest free slot of its provider; when all are busy it waits in line.
-        const { agentEngineFor } = await import("@/lib/agent-roster");
-        const agentEngine = agentEngineFor({ planMode, editorAuto, imageBuild, openaiBuild, claudeBuild, ollamaBuild });
+        const { agentEngineFor, agentEngineLabel } = await import("@/lib/agent-roster");
+        const agentEngine = agentEngineFor({ planMode, editorAuto, imageBuild, openaiBuild, claudeBuild, xaiBuild, perplexityBuild, kimiBuild, ollamaBuild });
         let agent: { id: string; model: string; provider_id: string | null; slot: number } | null = null;
         if (agentEngine && jobId && !existingJob?.engine_model) {
           const headerAgent = isResume ? request.headers.get("x-forge-agent") : null;
@@ -445,7 +450,7 @@ export const Route = createFileRoute("/api/public/chat")({
                 return createUIMessageStreamResponse({ stream: createUIMessageStream({ execute: ({ writer }) => {
                   const id = crypto.randomUUID();
                   writer.write({ type: "text-start", id });
-                  writer.write({ type: "text-delta", id, delta: `All your ${agentEngine === "openai" ? "ChatGPT" : agentEngine === "claude" ? "Claude" : "OpenRouter"} agents are busy. This task is #${waiting ?? 1} in line and starts on the first agent that frees up — see Chats → Agents.` });
+                  writer.write({ type: "text-delta", id, delta: `All your ${agentEngineLabel(agentEngine)} agents are busy. This task is #${waiting ?? 1} in line and starts on the first agent that frees up — see Chats → Agents.` });
                   writer.write({ type: "text-end", id });
                 } }), headers: { ...traceHeaders } });
               }
@@ -484,6 +489,14 @@ export const Route = createFileRoute("/api/public/chat")({
           const cb = await loadClaudeBuild(existingJob?.engine_model ?? agent?.model ?? undefined);
           if (!cb.ok) return fail(424, JSON.stringify({ error: "claude_unavailable", message: cb.message }), "application/json");
           (providerRegistry as any[]).push({ id: cb.providerId, label: "Claude (Build key)", envKey: "", baseURL: cb.baseURL, docs: "", models: [] });
+          (providerKeys as Record<string, string>)[cb.providerId] = cb.apiKey;
+          ollamaPick = { ok: true, ref: { provider: cb.providerId, model: cb.model }, apiKey: cb.apiKey, baseURL: cb.baseURL };
+          chain = [ollamaPick.ref];
+        } else if (additionalDirectBuild) {
+          const { loadDirectBuild } = await import("@/lib/direct-build.server");
+          const cb = await loadDirectBuild(additionalDirectProvider, existingJob?.engine_model ?? agent?.model ?? undefined);
+          if (!cb.ok) return fail(424, JSON.stringify({ error: `${additionalDirectProvider}_unavailable`, message: cb.message }), "application/json");
+          (providerRegistry as any[]).push({ id: cb.providerId, label: `${cb.label} (Build key)`, envKey: "", baseURL: cb.baseURL, docs: "", models: [] });
           (providerKeys as Record<string, string>)[cb.providerId] = cb.apiKey;
           ollamaPick = { ok: true, ref: { provider: cb.providerId, model: cb.model }, apiKey: cb.apiKey, baseURL: cb.baseURL };
           chain = [ollamaPick.ref];
@@ -557,7 +570,7 @@ export const Route = createFileRoute("/api/public/chat")({
         const { readAiGatewaySetting } = await import("@/lib/model-router.server");
         const gateway = await readAiGatewaySetting();
         let visualBrief = "";
-        if (hasImages && !planMode && needsFileChange && !ollamaBuild && !claudeBuild && !openaiBuild) {
+        if (hasImages && !planMode && needsFileChange && !ollamaBuild && !claudeBuild && !openaiBuild && !additionalDirectBuild) {
           const selectedVision = parseModelKey(request.headers.get("x-forge-vision-model"));
           const { data: poolSettings } = await supabaseAdmin
             .from("ai_pool_settings")
@@ -625,7 +638,7 @@ export const Route = createFileRoute("/api/public/chat")({
           const lockedRef = !(editorAuto) ? (chain[0] ?? null) : null;
           const locked = !!lockedRef;
           const message = locked
-            ? `The model you picked (${lockedRef!.model}) can't answer right now.${reason} Builds stay on OpenRouter — check the Build key or pick another OpenRouter model in AI Models.`
+            ? `The model you picked (${lockedRef!.model}) can't answer right now.${reason} Builds stay on ${agentEngine ? agentEngineLabel(agentEngine) : "OpenRouter"} — check its Build key or pick another model for that engine in AI Models.`
             : pick.error;
           // A locked model being out of quota is an expected, explained outcome,
           // not a server crash — answer with a 4xx so it isn't reported as one.
@@ -637,7 +650,7 @@ export const Route = createFileRoute("/api/public/chat")({
         }
         if (requestedEffort !== "auto") {
           if (openaiBuild && (!effortSupported("openai", pick.ref.model) || requestedEffort === "max")) return fail(422, "This ChatGPT model does not support the selected effort. Choose Auto or a supported level.");
-          if (!openaiBuild && !claudeBuild) {
+          if (!openaiBuild && !claudeBuild && !additionalDirectBuild) {
             const { routerModels } = await import("@/lib/workspace-ai.server");
             const catalog = await routerModels(pick.apiKey);
             if (!catalog.ok) return fail(424, catalog.error);
@@ -686,7 +699,7 @@ export const Route = createFileRoute("/api/public/chat")({
         const browserSession = createBrowserSession();
         let browserReaderRef: Promise<import("@/lib/browser-vision.server").ReaderRef | null> | null = null;
         const browserReader = () => (browserReaderRef ??= import("@/lib/browser-vision.server").then((m) =>
-          m.resolveScreenshotReader({ provider: pick.ref.provider, model: pick.ref.model, baseURL: pick.baseURL, apiKey: pick.apiKey }, ollamaBuild || claudeBuild || openaiBuild)));
+          m.resolveScreenshotReader({ provider: pick.ref.provider, model: pick.ref.model, baseURL: pick.baseURL, apiKey: pick.apiKey }, ollamaBuild || claudeBuild || openaiBuild || additionalDirectBuild)));
         // Long sandbox tools ping this so the step watchdog doesn't abort them.
         const alive = { ping: () => {} };
         const visualArgs = { projectId, userId, jobId: jobId ?? "", origin: new URL(request.url).origin, trace };
@@ -803,7 +816,7 @@ export const Route = createFileRoute("/api/public/chat")({
         const { listProviderModels: listPickedModels } = await import("@/lib/model-discovery.server");
         const pickedProvider = providerRegistry.find((p) => p.id === pick.ref.provider);
         // Ollama: the owner chose this model for pictures; send them as they are.
-        const visionOk = ollamaBuild || claudeBuild || openaiBuild ? hasImages : hasImages && pickedProvider && /^https:\/\/openrouter\.ai\/api\/v1/.test(pickedProvider.baseURL)
+        const visionOk = ollamaBuild || claudeBuild || openaiBuild || additionalDirectBuild ? hasImages : hasImages && pickedProvider && /^https:\/\/openrouter\.ai\/api\/v1/.test(pickedProvider.baseURL)
           ? (await listPickedModels(pick.ref.provider, pick.apiKey, pickedProvider)).find((m) => m.id === pick.ref.model)?.vision === true
           : modelSupportsVision(pick.ref);
         if (hasImages && !planMode && !visualBrief && !visionOk) return fail(424, "The selected model does not declare image input. Choose an image-capable OpenRouter model.");

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DIRECT_BUILD_CONFIG, buildEngineLabel, cleanDirectBuildKey, directBuildModelAllowed, directBuildProvider, parseDirectBuildModels } from "./direct-build";
 import { directBuildModels } from "./direct-build.server";
+import { agentEngineFor } from "./agent-roster";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -39,6 +40,15 @@ describe("additional direct build engines", () => {
       expect(request.mock.calls[0]?.[1]?.body).toBeUndefined();
     });
   }
+
+  it("assigns new work to the chosen provider's own agent roster", () => {
+    const flags = { planMode: false, editorAuto: false, imageBuild: false, openaiBuild: false, claudeBuild: false, xaiBuild: false, perplexityBuild: false, kimiBuild: false, ollamaBuild: false };
+    expect(agentEngineFor({ ...flags, xaiBuild: true })).toBe("xai");
+    expect(agentEngineFor({ ...flags, perplexityBuild: true })).toBe("perplexity");
+    expect(agentEngineFor({ ...flags, kimiBuild: true })).toBe("kimi");
+    expect(agentEngineFor({ ...flags, xaiBuild: true, planMode: true })).toBeNull();
+    expect(agentEngineFor({ ...flags, kimiBuild: true, imageBuild: true })).toBeNull();
+  });
 
   it("does not fall back when a provider rejects its key", async () => {
     const request = vi.fn().mockResolvedValue(new Response("", { status: 401 }));

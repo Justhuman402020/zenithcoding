@@ -27,9 +27,9 @@ export function AddAgentButton({ engine, model, providerId, mainModel }: { engin
   const already = mine.find((a) => a.model === model);
   if (!ctx) return null;
   if (already) return <span className="self-center text-xs text-primary">{ordinal(already.slot)} agent</span>;
-  return <Button type="button" size="sm" variant="outline" disabled={busy} title={`Add ${model} as the next ${NAMES[engine]} agent`} onClick={async () => {
+  return <Button type="button" size="sm" variant="outline" disabled={busy} title={`Add ${model} as the next ${agentEngineLabel(engine)} agent`} onClick={async () => {
     setBusy(true);
-    try { const r = await add({ data: { engine, model, ...(providerId ? { providerId } : {}), ...(mainModel ? { mainModel } : {}) } }); toast.success(`Added as your ${ordinal(r.slot)} ${NAMES[engine]} agent`); await ctx.reload(); }
+    try { const r = await add({ data: { engine, model, ...(providerId ? { providerId } : {}), ...(mainModel ? { mainModel } : {}) } }); toast.success(`Added as your ${ordinal(r.slot)} ${agentEngineLabel(engine)} agent`); await ctx.reload(); }
     catch (e) { toast.error(e instanceof Error ? e.message : "Could not add agent"); }
     finally { setBusy(false); }
   }}><Plus className="h-3.5 w-3.5" /> Add as agent</Button>;
@@ -44,7 +44,7 @@ export function AgentRoster({ engine }: { engine: AgentEngine }) {
   if (!ctx) return null;
   const run = async (fn: () => Promise<unknown>) => { try { await fn(); await ctx.reload(); } catch (e) { toast.error(e instanceof Error ? e.message : "That failed"); } };
   return <div className="space-y-1.5 rounded-md border border-border p-2">
-    <p className="text-xs font-medium">{NAMES[engine]} agents {mine.length ? `· ${mine.length}` : ""}</p>
+    <p className="text-xs font-medium">{agentEngineLabel(engine)} agents {mine.length ? `· ${mine.length}` : ""}</p>
     {!mine.length && <p className="text-xs text-muted-foreground">Only your build model works now. Tap <b>Add as agent</b> on a model below to add a 2nd, 3rd, 4th or 5th agent, so new work starts on a free one while others are busy.</p>}
     {mine.map((a, i) => <div key={a.id} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 text-xs">
       <span className="font-mono text-primary">{ordinal(a.slot)}</span>

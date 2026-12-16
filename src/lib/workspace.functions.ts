@@ -3,7 +3,7 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
 import { isOwner, sectionTotals } from "./owner-policy";
 import type { RouterModel } from "./openrouter-catalog";
-import { DIRECT_BUILD_CONFIG, isDirectBuildProvider } from "./direct-build";
+import { DIRECT_BUILD_CONFIG } from "./direct-build";
 export const verifyWorkspaceAccess = createServerFn({ method: "GET" }).middleware([requireSupabaseAuth]).handler(async ({ context }) => {
   const { data, error } = await context.supabase.rpc("workspace_session_allowed");
   if (error) throw new Error("Access check unavailable");
@@ -93,11 +93,14 @@ export const revealSavedBuildKey = createServerFn({ method: "POST" }).middleware
     } else if (data.provider === "openai") {
       const { readOpenAIKey } = await import("./openai-build.server");
       key = await readOpenAIKey();
-    } else {
+    } else if (data.provider === "claude") {
       const { readClaudeKey } = await import("./claude-build.server");
       key = await readClaudeKey();
+    } else {
+      const { readDirectBuildKey } = await import("./direct-build.server");
+      key = await readDirectBuildKey(data.provider);
     }
-    if (!key) throw new Error(`No saved ${data.provider === "openai" ? "OpenAI" : data.provider === "openrouter" ? "OpenRouter" : "Claude"} key`);
+    if (!key) throw new Error(`No saved ${data.provider === "openai" ? "OpenAI" : data.provider === "openrouter" ? "OpenRouter" : data.provider === "claude" ? "Claude" : DIRECT_BUILD_CONFIG[data.provider].shortLabel} key`);
     return { key };
   });
 export const listRecentModelCalls = createServerFn({ method: "GET" }).middleware([requireSupabaseAuth])
@@ -170,5 +173,45 @@ export const selectOpenAIModel = createServerFn({ method: "POST" }).middleware([
     const uid = await ownerOnly(context);
     const { saveOpenAIModel } = await import("./openai-build.server");
     await saveOpenAIModel(data.model, uid);
+    return { ok: true };
+  });
+
+const directProviderInput = z.enum(["xai", "perplexity", "kimi"]);
+const directKeyInput = (d: unknown) => z.object({ provider: directProviderInput, apiKey: z.string().min(10).max(400) }).parse(d);
+
+export const testDirectBuildKey = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
+  .inputValidator(directKeyInput)
+  .handler(async ({ data, context }) => {
+    await ownerOnly(context);
+    const { directBuildModels } = await import("./direct-build.server");
+    const result = await directBuildModels(data.provider, data.apiKey);
+    return result.ok ? { ok: true, count: result.models.length, error: null as string | null } : { ok: false, count: 0, error: result.error };
+  });
+
+export const activateDirectBuildKey = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
+  .inputValidator(directKeyInput)
+  .handler(async ({ data, context }) => {
+    const uid = await ownerOnly(context);
+    const { saveDirectBuildKey } = await import("./direct-build.server");
+    return { ok: true, count: await saveDirectBuildKey(data.provider, data.apiKey, uid) };
+  });
+
+export const getDirectBuildModels = createServerFn({ method: "GET" }).middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ provider: directProviderInput }).parse(d))
+  .handler(async ({ data, context }) => {
+    await ownerOnly(context);
+    const { directBuildModels, readDirectBuildKey, readDirectBuildModel } = await import("./direct-build.server");
+    const key = await readDirectBuildKey(data.provider);
+    if (!key) return { active: false, selected: null as string | null, models: [] as import("./direct-build").DirectBuildModel[], error: null as string | null };
+    const [result, selected] = await Promise.all([directBuildModels(data.provider, key), readDirectBuildModel(data.provider)]);
+    return { active: true, selected, models: result.ok ? result.models : [], error: result.ok ? null : result.error };
+  });
+
+export const selectDirectBuildModel = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
+  .inputValidator((d: unknown) => z.object({ provider: directProviderInput, model: z.string().min(1).max(200) }).parse(d))
+  .handler(async ({ data, context }) => {
+    const uid = await ownerOnly(context);
+    const { saveDirectBuildModel } = await import("./direct-build.server");
+    await saveDirectBuildModel(data.provider, data.model, uid);
     return { ok: true };
   });

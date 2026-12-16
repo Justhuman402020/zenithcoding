@@ -7,6 +7,7 @@ import { buildStoragePath } from "@/lib/publish-files";
 import { ScrolltideTemplates } from "@/components/ScrolltideTemplates";
 import { isScrolltideLookup } from "@/lib/runtime-mcp/scrolltide-policy";
 import { editorRequestChoice, type EditorBuildMode } from "@/lib/image-delivery";
+import { buildEngineLabel, isEditorBuildEngine, type EditorBuildEngine } from "@/lib/direct-build";
 import { handoffPlanPrompt } from "@/lib/chat-handoff";
 import { keyQuestion, isSSRBuildError, rebuildPlanPrompt, rebuildPrompt, ssrFrameworkFromPackage, type KeyIntake } from "@/lib/import-intake";
 import { readAllProjectFiles } from "@/lib/project-files";
@@ -483,18 +484,18 @@ function ProjectEditor() {
   const pauseInboxFn = useServerFn(pauseInbox);
   const [mode, setMode] = useState<EditorBuildMode>("build");
   const modeRef = useRef<EditorBuildMode>("build");
-  const [openaiBuild, setOpenaiBuild] = useState(false);
-  const openaiBuildRef = useRef(false);
-  const [claudeBuild, setClaudeBuild] = useState(false);
-  const claudeBuildRef = useRef(false);
+  const [buildProvider, setBuildProvider] = useState<EditorBuildEngine>("openrouter");
+  const buildProviderRef = useRef<EditorBuildEngine>("openrouter");
   useEffect(() => {
-    const claude = window.localStorage.getItem("forge.build.claude") === "on";
-    const on = !claude && window.localStorage.getItem("forge.build.openai") === "on";
-    setOpenaiBuild(on); openaiBuildRef.current = on; setClaudeBuild(claude); claudeBuildRef.current = claude;
+    const saved = window.localStorage.getItem("forge.build.provider");
+    const legacy = window.localStorage.getItem("forge.build.claude") === "on" ? "claude" : window.localStorage.getItem("forge.build.openai") === "on" ? "openai" : "openrouter";
+    const initial = isEditorBuildEngine(saved) ? saved : legacy;
+    setBuildProvider(initial);
+    buildProviderRef.current = initial;
   }, []);
   const requestModeRef = useRef<EditorBuildMode | null>(null);
   // One-shot approval for each automatic import repair. These requests always
-  // use the manually selected OpenRouter build model, never Claude/ChatGPT/Cloudflare.
+  // use the manually selected OpenRouter build model, never a direct provider or Cloudflare.
   const zipAutoApproveRef = useRef(false);
   // One-shot: the owner already said Yes in the side chat to Cloudflare planning this work.
   const handoffApproveRef = useRef(false);
@@ -983,17 +984,18 @@ function ProjectEditor() {
           headers["x-forge-engine"] = choice.engine;
           if (choice.imageBuild) headers["x-forge-image-build"] = "yes";
           const zipAutoApproved = zipAutoApproveRef.current && choice.mode === "build" && choice.engine === "openrouter" && !choice.imageBuild;
-          const useOpenAI = !zipAutoApproved && openaiBuildRef.current && choice.mode === "build" && choice.engine === "openrouter";
-          const useClaude = !zipAutoApproved && !useOpenAI && claudeBuildRef.current && choice.mode === "build" && choice.engine === "openrouter";
-          if (useOpenAI) headers["x-forge-build-provider"] = "openai";
-          if (useClaude) headers["x-forge-build-provider"] = "claude";
+          const selectedBuildProvider = buildProviderRef.current;
+          const useDirectProvider = !zipAutoApproved && selectedBuildProvider !== "openrouter" && choice.mode === "build" && choice.engine === "openrouter";
+          if (useDirectProvider) headers["x-forge-build-provider"] = selectedBuildProvider;
           zipAutoApproveRef.current = false;
           const handoffApproved = handoffApproveRef.current && choice.engine === "cloudflare";
           handoffApproveRef.current = false;
+          const approvalKind = choice.engine === "cloudflare" ? "cloudflare" : choice.imageBuild ? "openrouter-image" : useDirectProvider ? selectedBuildProvider : "openrouter";
+          const approvalMessage = choice.engine === "cloudflare" ? "Use Cloudflare for this request? Yes approves Neuron usage." : useDirectProvider ? `Send this build to your selected ${buildEngineLabel(selectedBuildProvider)} model?` : choice.imageBuild ? "Send the image and text to your selected OpenRouter image model?" : "Send this build to your selected OpenRouter model?";
           if (handoffApproved) { /* Yes was given in the side chat for this Cloudflare plan. */ }
           else if (scrolltideDraftRef.current) headers["x-forge-scrolltide-draft"] = scrolltideDraftRef.current;
           else if (zipAutoApproved) { /* The import approval covers immediate repairs with the selected OpenRouter build model. */ }
-          else if (!(await requestApproval(choice.engine === "cloudflare" ? "cloudflare" : choice.imageBuild ? "openrouter-image" : "openrouter", choice.engine === "cloudflare" ? "Use Cloudflare for this request? Yes approves Neuron usage." : useClaude ? (choice.imageBuild ? "Send the image and text to your selected Claude model?" : "Send this build to your selected Claude model?") : useOpenAI ? (choice.imageBuild ? "Send the image and text to your selected OpenAI model?" : "Send this build to your selected OpenAI model?") : choice.imageBuild ? "Send the image and text to your selected OpenRouter image model?" : "Send this build to your selected OpenRouter model?"))) throw new Error("Request not approved");
+          else if (!(await requestApproval(approvalKind, approvalMessage))) throw new Error("Request not approved");
           headers["x-forge-approved"] = "yes";
           headers["x-forge-auto"] = choice.engine === "cloudflare" ? "on" : "off";
           if (poolFromRef.current) {
@@ -2805,7 +2807,7 @@ function ProjectEditor() {
                         });
                       }}
                     >
-                      <HammerIcon className="h-4 w-4" /> Approve &amp; build with {claudeBuild ? "Claude" : openaiBuild ? "ChatGPT" : "OpenRouter"}
+                      <HammerIcon className="h-4 w-4" /> Approve &amp; build with {buildEngineLabel(buildProvider)}
                     </Button>
                     <Button
                       type="button"
@@ -2926,14 +2928,14 @@ function ProjectEditor() {
                   ))}
                 </div>
               )}
-              <EditorBuildControls mode={mode} engine={openaiBuild ? "openai" : claudeBuild ? "claude" : "openrouter"}
+              <EditorBuildControls mode={mode} engine={buildProvider}
                 onModeChange={(next) => { setMode(next); modeRef.current = next; requestModeRef.current = null; }}
                 onEngineChange={(engine) => {
-                  const useOpenAI = engine === "openai", useClaude = engine === "claude";
-                  setOpenaiBuild(useOpenAI); openaiBuildRef.current = useOpenAI;
-                  setClaudeBuild(useClaude); claudeBuildRef.current = useClaude;
-                  window.localStorage.setItem("forge.build.openai", useOpenAI ? "on" : "off");
-                  window.localStorage.setItem("forge.build.claude", useClaude ? "on" : "off");
+                  setBuildProvider(engine);
+                  buildProviderRef.current = engine;
+                  window.localStorage.setItem("forge.build.provider", engine);
+                  window.localStorage.setItem("forge.build.openai", engine === "openai" ? "on" : "off");
+                  window.localStorage.setItem("forge.build.claude", engine === "claude" ? "on" : "off");
                 }} />
               {!isStreaming && !remoteWorking && (
                 <details className="text-xs text-muted-foreground"><summary className="cursor-pointer py-1">Suggestions</summary><div className="flex gap-2 overflow-x-auto py-2">

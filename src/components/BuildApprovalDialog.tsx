@@ -34,7 +34,7 @@ export function BuildApprovalHost() {
           <AlertDialogTitle className="text-lg font-semibold tracking-tight">Code Haven</AlertDialogTitle>
           {p && (
             <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-muted/50 px-3 py-1 text-xs text-muted-foreground">
-              {p.kind === "cloudflare" ? <Cloud className="h-3.5 w-3.5" /> : p.kind === "revert" ? null : <ProviderIcon provider="openrouter" className="h-3.5 w-3.5" />}
+              {p.kind === "cloudflare" ? <Cloud className="h-3.5 w-3.5" /> : p.kind === "revert" ? null : <ProviderIcon provider={p.kind === "openrouter-image" ? "openrouter" : p.kind} className="h-3.5 w-3.5" />}
               {p.kind === "openrouter-image" && <ImageIcon className="h-3.5 w-3.5" />}
               {BADGE[p.kind]}
             </span>
