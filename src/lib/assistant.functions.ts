@@ -1,3 +1,4 @@
+import { readSavedMessages } from "./chat-history";
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
@@ -396,7 +397,7 @@ export const getChat = createServerFn({ method: "POST" }).middleware([requireSup
   .handler(async ({ data, context }) => {
     const { data: chat } = await (context.supabase as any).from("assistant_chats").select("id,title,project_id,ollama_key_id,model,chosen_model_id,initialized_at,projects(name),chat_chosen_models(model)").eq("id", data.id).maybeSingle();
     if (!chat) throw new Error("Chat not found");
-    const { data: messages } = await (context.supabase as any).from("assistant_messages").select("id,role,content,parts,created_at").eq("chat_id", data.id).order("created_at");
+    const messages = await readSavedMessages<any>(context.supabase, "assistant_messages", "chat_id", data.id, "id,role,content,parts,created_at");
     const { data: edits } = await (context.supabase as any).from("assistant_edit_requests").select("id,prompt,status,request_key,report,created_at,kind,project_id").eq("chat_id", data.id).order("created_at");
     // Saved work clocks so finished jobs keep showing how long they worked.
     const keys = ((edits ?? []) as any[]).map((e) => e.request_key).filter(Boolean);

@@ -24,7 +24,7 @@ import { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { modelKey, readStoredModelRef } from "@/lib/ai-providers";
 import { buildFollowUpSuggestions, detectSecretIntent, detectPastedApiKey, stripApiKey, type SecretIntent } from "@/lib/chat-followups";
-import { cleanChatRows } from "@/lib/chat-history";
+import { cleanChatRows, readSavedMessages, mergeSavedMessages } from "@/lib/chat-history";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { WorkLogCard } from "@/components/WorkLogCard";
@@ -600,10 +600,10 @@ function ProjectEditor() {
   // load project + files + history + token
   useEffect(() => {
     (async () => {
-      const [{ data: proj }, fileData, { data: msgs }, { data: sess }] = await Promise.all([
+      const [{ data: proj }, fileData, msgs, { data: sess }] = await Promise.all([
         supabase.from("projects").select("name,published,slug,cloudflare_pages_url,key_intake,key_intake_keys").eq("id", projectId).maybeSingle(),
         readAllProjectFiles<ProjectFile>(supabase, projectId, "id,path,content", true),
-        supabase.from("chat_messages").select("id,role,content,created_at").eq("project_id", projectId).order("created_at"),
+        readSavedMessages<any>(supabase, "chat_messages", "project_id", projectId, "id,role,content,created_at"),
         supabase.auth.getSession(),
       ]);
       if (!proj) {
@@ -638,8 +638,7 @@ function ProjectEditor() {
       setActivePath(list.find((f) => f.path === "index.html")?.path ?? list[0]?.path ?? null);
       setLoadingFiles(false);
       setToken(sess.session?.access_token ?? null);
-      // Drop duplicate rows AND questions that never received an answer, so a
-      // failed turn never lingers in the chat or in the model's context.
+      // Display every saved turn; model-context trimming must not erase history.
       const deduped = cleanChatRows((msgs ?? []) as any[]);
       setInitialMessages(
         deduped.map((m) => ({
@@ -649,7 +648,7 @@ function ProjectEditor() {
         })) as UIMessage[],
       );
       setChatReady(true);
-    })();
+    })().catch(() => { toast.error("Could not load saved messages. Reopen this chat to retry; your history is still saved."); });
   }, [projectId, navigate]);
 
   // load list of user's other projects for the switcher
@@ -934,8 +933,7 @@ function ProjectEditor() {
     return () => window.removeEventListener("message", onPreviewMessage);
   }, [files, previewPath]);
 
-  // Row id of the question currently waiting for an answer. If the turn dies,
-  // the row is removed so the chat never fills up with unanswered messages.
+  // Track the waiting request without deleting its history when a turn fails.
   const pendingUserRowRef = useRef<string | null>(null);
   const scrolltideDraftRef = useRef<string | null>(null);
   const [scrolltideQuery, setScrolltideQuery] = useState("");
@@ -948,17 +946,9 @@ function ProjectEditor() {
     navigate({ to: "/p/$projectId", params: { projectId }, search: {}, replace: true });
   }, [scrolltideParam, projectId, navigate]);
   async function discardUnansweredMessage() {
-    const rowId = pendingUserRowRef.current;
+    // A failed request releases its pending marker, never the owner's history.
     pendingUserRowRef.current = null;
-    if (!rowId) return;
-    try {
-      await supabase.from("chat_messages").delete().eq("id", rowId);
-    } catch {
-      // removing history noise must never break the editor
-    }
-    setMessagesRef.current?.((current) => current.filter((message) => message.id !== rowId));
   }
-  const setMessagesRef = useRef<((updater: (messages: UIMessage[]) => UIMessage[]) => void) | null>(null);
 
   const transport = useMemo(
     () =>
@@ -1020,8 +1010,7 @@ function ProjectEditor() {
         toast.message("A build is still running on the server. It will show here when it finishes.", { id: "forge-chat-error" });
         return;
       }
-      // A question that never got an answer must not stay in the chat: it would
-      // be resent forever and squeeze out the real work.
+      // Retry handling must preserve the owner's visible and saved history.
       if (!userStoppedRef.current && editorRequestChoice(requestModeRef.current ?? modeRef.current, requestImagesRef.current).engine === "cloudflare" && autoSwitchRef.current && navigator.onLine && switchTriesRef.current < 3) {
         switchTriesRef.current += 1;
         setSwitchCountdown(0);
@@ -1051,10 +1040,6 @@ function ProjectEditor() {
     const saved = sessionStorage.getItem(`work-scroll:${projectId}`);
     if (saved != null) requestAnimationFrame(() => restoreScroll(Number(saved)));
   }, [chatReady, projectId, tab]);
-
-  setMessagesRef.current = setMessages as unknown as (
-    updater: (messages: UIMessage[]) => UIMessage[],
-  ) => void;
 
   const isStreaming = status === "submitted" || status === "streaming";
   // Busy = this device is streaming, or another device/earlier run is working.
@@ -1492,15 +1477,16 @@ function ProjectEditor() {
     let sawActiveJob = false;
     let knownMessageCount = -1;
     const reloadSavedChat = async () => {
-      const { data: saved } = await supabase
-        .from("chat_messages")
-        .select("id,role,content,created_at")
-        .eq("project_id", projectId)
-        .order("created_at");
+      let saved: any[];
+      try {
+        saved = await readSavedMessages<any>(supabase, "chat_messages", "project_id", projectId, "id,role,content,created_at");
+      } catch {
+        return -1; // Keep visible messages and retry on the next recovery tick.
+      }
       if (disposed) return 0;
       const seen = new Set<string>();
       const rows = cleanChatRows((saved ?? []) as any[]).filter((row) => {
-        if (seen.has(row.id) || !String(row.content ?? "").trim()) return false;
+        if (seen.has(row.id)) return false;
         seen.add(row.id);
         return true;
       });
@@ -1515,20 +1501,7 @@ function ProjectEditor() {
         lastSavedSignatureRef.current = signature;
         // Keep prompts the user just sent visible even if the saved copy has
         // not landed yet — never let a reload wipe an in-flight message.
-        setMessages((prev) => {
-          const savedTexts = new Set(
-            next.filter((m) => m.role === "user").map((m) => ((m.parts[0] as any).text as string).trim()),
-          );
-          const lastSavedIdx = next.length;
-          const pending: UIMessage[] = [];
-          for (let i = prev.length - 1; i >= 0 && i >= prev.length - 4; i--) {
-            const m = prev[i];
-            if (m.role !== "user") continue;
-            const text = (m.parts ?? []).map((p: any) => (p.type === "text" ? p.text : "")).join("").trim();
-            if (text && !savedTexts.has(text) && !next.some((n) => n.id === m.id)) pending.unshift(m);
-          }
-          return lastSavedIdx >= 0 && pending.length ? [...next, ...pending] : next;
-        });
+        setMessages((prev) => mergeSavedMessages(prev, next));
       }
       return (saved ?? []).length;
     };
