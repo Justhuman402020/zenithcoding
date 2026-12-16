@@ -79,6 +79,26 @@ export const getBuildRouterModels = createServerFn({ method: "GET" }).middleware
   const r = await routerModels(key);
   return { active: true, provider: BUILD_ROUTER_ID, models: r.ok ? r.models : [], error: r.ok ? null : r.error };
 });
+export const revealSavedBuildKey = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
+  .inputValidator((d) => z.object({ provider: z.enum(["openrouter", "openai", "claude"]) }).parse(d))
+  .handler(async ({ data, context }) => {
+    await ownerOnly(context);
+    const { setResponseHeader } = await import("@tanstack/react-start/server");
+    setResponseHeader("Cache-Control", "no-store");
+    let key: string | null;
+    if (data.provider === "openrouter") {
+      const { readBuildRouterKey } = await import("./workspace-ai.server");
+      key = await readBuildRouterKey();
+    } else if (data.provider === "openai") {
+      const { readOpenAIKey } = await import("./openai-build.server");
+      key = await readOpenAIKey();
+    } else {
+      const { readClaudeKey } = await import("./claude-build.server");
+      key = await readClaudeKey();
+    }
+    if (!key) throw new Error(`No saved ${data.provider === "openai" ? "OpenAI" : data.provider === "openrouter" ? "OpenRouter" : "Claude"} key`);
+    return { key };
+  });
 export const listRecentModelCalls = createServerFn({ method: "GET" }).middleware([requireSupabaseAuth])
   .inputValidator((d) => z.object({ section: z.string().optional() }).parse(d ?? {}))
   .handler(async ({ data, context }) => {

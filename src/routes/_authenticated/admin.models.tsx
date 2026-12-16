@@ -347,7 +347,7 @@ function AdminModelsPage() {
         </div>
         <p className="text-xs text-muted-foreground">
           Choose a provider, paste your key, and we&apos;ll securely test it and load every model it makes available.
-          Raw keys are never shown back in the browser.
+          Keys added here stay hidden. Saved build keys above can be revealed only by you through their eye buttons.
         </p>
         <div className="grid gap-2 sm:grid-cols-3">
           <select

@@ -10,6 +10,7 @@ import { RefreshCw } from "lucide-react";
 import { ClaudeBuildSettings } from "./ClaudeBuildSettings";
 import { OpenAIBuildSettings } from "./OpenAIBuildSettings";
 import { AgentRoster, AgentRosterProvider } from "./AgentRoster";
+import { SavedBuildKeyEye } from "./SavedBuildKeyEye";
 export function BuildEngineSettings({ rows, providers }: { rows: Awaited<ReturnType<typeof getModelBoard>>["rows"]; providers: Awaited<ReturnType<typeof getModelBoard>>["providers"] }) {
   const load = useServerFn(getWorkspaceAI);
   const save = useServerFn(saveWorkspaceAI);
@@ -34,6 +35,7 @@ export function BuildEngineSettings({ rows, providers }: { rows: Awaited<ReturnT
       <div className="flex flex-wrap gap-2"><Input type="password" autoComplete="off" aria-label="OpenRouter API key" placeholder="sk-or-v1-..." value={pasted} onChange={(e) => { setPasted(e.target.value); setTested(null); }} className="max-w-sm" />
         <Button variant="outline" disabled={busy || pasted.length < 10} onClick={async () => { setBusy(true); try { const r = await testKey({ data: { apiKey: pasted } }); setTested(r.ok ? pasted : null); r.ok ? toast.success(`Key works · ${r.count} models`) : toast.error(r.error ?? "Key failed"); } catch (e: any) { toast.error(e.message); } finally { setBusy(false); } }}>Test</Button>
         <Button disabled={busy || tested !== pasted || !pasted} onClick={async () => { setBusy(true); try { await activateKey({ data: { apiKey: pasted } }); setPasted(""); setTested(null); setRouter(await loadModels()); toast.success("Key activated — pick models below"); } catch (e: any) { toast.error(e.message); } finally { setBusy(false); } }}>Activate</Button></div>
+      {router?.active ? <SavedBuildKeyEye provider="openrouter" label="OpenRouter" /> : null}
       {router?.error && <p className="text-xs text-destructive">{router.error}</p>}</div>
     <Button variant="ghost" size="sm" disabled={busy || !router?.active} onClick={async () => { setBusy(true); try { setRouter(await loadModels()); } catch { toast.error("Could not refresh OpenRouter models"); } finally { setBusy(false); } }}><RefreshCw className="mr-2 h-4 w-4" />Refresh models</Button>
     <div className="flex flex-col items-start gap-3 sm:flex-row">

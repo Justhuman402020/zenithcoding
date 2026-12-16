@@ -8,6 +8,7 @@ import { RefreshCw } from "lucide-react";
 import { BuildEffortPicker } from "./BuildEffortPicker";
 import { BuildEngineHiTest } from "./BuildEngineHiTest";
 import { AddAgentButton, AgentRoster } from "./AgentRoster";
+import { SavedBuildKeyEye } from "./SavedBuildKeyEye";
 
 /** Claude build key: test (free model list), activate, then pick the build model. */
 export function ClaudeBuildSettings() {
@@ -31,6 +32,7 @@ export function ClaudeBuildSettings() {
       <Button disabled={busy || !pasted || tested !== pasted} onClick={() => run(async () => { await activate({ data: { apiKey: pasted } }); setPasted(""); setTested(null); setState(await load()); toast.success("Claude key activated — choose a model below"); })}>Activate</Button>
       <Button variant="ghost" size="sm" disabled={busy || !state?.active} onClick={() => run(async () => setState(await load()))}><RefreshCw className="mr-2 h-4 w-4" />Refresh</Button>
     </div>
+    {state?.active ? <SavedBuildKeyEye provider="claude" label="Claude" /> : null}
     {state?.error && <p className="text-xs text-destructive">{state.error}</p>}
     {state?.active && <div className="space-y-2">
       <p className="text-xs text-muted-foreground">Build model: <b className="text-foreground">{state.models.find((m) => m.id === state.selected)?.name ?? state.selected ?? "none chosen"}</b>. Turn on the Claude button on the build screen to use it.</p>
