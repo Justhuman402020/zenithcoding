@@ -70,7 +70,6 @@ import {
   FileX2,
   ListTree,
   Paperclip,
-  Plus,
   Camera,
   X,
   Globe,
@@ -2942,22 +2941,44 @@ function ProjectEditor() {
                     className="resize-none w-full h-[52px] min-h-[52px] max-h-[20dvh] border-0 bg-transparent shadow-none px-3 py-2.5 text-base leading-relaxed focus-visible:ring-0"
                   />
                   <div className="flex items-center gap-1 px-2 pb-2">
-                    <Popover><PopoverTrigger asChild><Button type="button" size="icon" variant="ghost" className="h-10 w-10 shrink-0" aria-label="Chat tools"><Plus className="h-4 w-4" /></Button></PopoverTrigger><PopoverContent side="top" align="start" className="w-auto max-w-[calc(100vw-1.5rem)]"><div className="flex flex-wrap items-center gap-1">                    <Button type="button" size="icon" variant="ghost" className="h-10 w-10 shrink-0" onClick={() => fileInputRef.current?.click()} title="Attach image or video">
-                      <Paperclip className="h-4 w-4" />
-                    </Button>
-                    <Button type="button" size="icon" variant="ghost" className="h-10 w-10 shrink-0" onClick={() => cameraInputRef.current?.click()} title="Take photo or video">
-                      <Camera className="h-4 w-4" />
-                    </Button>
-                    <Button type="button" size="icon" variant="ghost" className="h-10 w-10 shrink-0 font-mono text-base" onClick={() => { if (showSkillMenu) { setSkillMenuOpen(false); setDismissedSlash(input); } else { setSkillMenuOpen(true); setDismissedSlash(null); } }} title="Commands" aria-label="Commands" aria-expanded={showSkillMenu}>
-                      /
-                    </Button>
-                    <ScrolltideTemplates projectId={projectId} disabled={isBusy || !token} initialQuery={scrolltideQuery} openRequested={scrolltideOpen} onBuild={async (draftId, title) => {
-                      scrolltideDraftRef.current = draftId;
-                      try { await deliverMessage(`Build the approved Scrolltide template: ${title}`, [], "build"); }
-                      finally { scrolltideDraftRef.current = null; }
-                    }} />
-</div></PopoverContent></Popover>
-                    <Popover><PopoverTrigger asChild><Button type="button" variant="ghost" size="sm" className="h-10 min-w-0 gap-1.5 px-2 text-xs text-muted-foreground" aria-label="Model and usage settings"><Settings className="h-3.5 w-3.5 shrink-0" /><span className="truncate">{mode === "plan" ? "Plan" : mode === "image" ? "Image build" : "Build"}</span></Button></PopoverTrigger>
+                    <div className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto">
+                      <Button type="button" size="icon" variant="ghost" className="h-9 w-9 shrink-0" onClick={() => fileInputRef.current?.click()} title="Attach image or video" aria-label="Attach image or video">
+                        <Paperclip className="h-4 w-4" />
+                      </Button>
+                      <Button type="button" size="icon" variant="ghost" className="h-9 w-9 shrink-0" onClick={() => cameraInputRef.current?.click()} title="Take photo or video" aria-label="Take photo or video">
+                        <Camera className="h-4 w-4" />
+                      </Button>
+                      <Button type="button" size="icon" variant="ghost" className="h-9 w-9 shrink-0 font-mono text-base" onClick={() => { if (showSkillMenu) { setSkillMenuOpen(false); setDismissedSlash(input); } else { setSkillMenuOpen(true); setDismissedSlash(null); } }} title="Commands" aria-label="Commands" aria-expanded={showSkillMenu}>
+                        /
+                      </Button>
+                      <ScrolltideTemplates projectId={projectId} disabled={isBusy || !token} initialQuery={scrolltideQuery} openRequested={scrolltideOpen} onBuild={async (draftId, title) => {
+                        scrolltideDraftRef.current = draftId;
+                        try { await deliverMessage(`Build the approved Scrolltide template: ${title}`, [], "build"); }
+                        finally { scrolltideDraftRef.current = null; }
+                      }} />
+                      <div className="flex shrink-0 items-center gap-0.5 border-l border-border pl-1" role="group" aria-label="Build mode">
+                        {([
+                          { key: "plan", label: "Plan", icon: Lightbulb },
+                          { key: "build", label: "Build", icon: HammerIcon },
+                          { key: "image", label: "Image build", icon: ImageIcon },
+                        ] as const).map((option) => (
+                          <Button
+                            key={option.key}
+                            type="button"
+                            size="icon"
+                            variant={mode === option.key ? "secondary" : "ghost"}
+                            className="h-9 w-9 shrink-0"
+                            aria-label={option.label}
+                            aria-pressed={mode === option.key}
+                            title={option.label}
+                            onClick={() => { setMode(option.key); modeRef.current = option.key; requestModeRef.current = null; }}
+                          >
+                            <option.icon className="h-4 w-4" />
+                          </Button>
+                        ))}
+                      </div>
+                    </div>
+                    <Popover><PopoverTrigger asChild><Button type="button" variant="ghost" size="icon" className="h-9 w-9 shrink-0 text-muted-foreground" aria-label="Model and usage settings" title="Model, usage and build provider settings"><Settings className="h-4 w-4" /></Button></PopoverTrigger>
                 <PopoverContent align="start" side="top" className="w-80 max-h-[70dvh] overflow-y-auto max-w-[calc(100vw-1.5rem)] bg-popover text-popover-foreground">
                 <div className="flex flex-wrap items-center gap-3">
                 {isBusy && workClock.ms != null ? (
@@ -3021,7 +3042,6 @@ function ProjectEditor() {
               )}
 </div></PopoverContent></Popover>
                     {isBusy && workClock.ms != null && <span className="min-w-0 truncate text-xs tabular-nums text-muted-foreground">{durationLabel(workClock.ms ?? 0)}</span>}
-                    <div className="flex-1" />
                     {input.trim() ? (
                       <Button type="button" size="icon" variant="ghost" className="h-10 w-10 shrink-0" onClick={handOver} disabled={handingOver} title="Send to my other device" aria-label="Send to my other device">
                         <UserRound className="h-4 w-4" />
