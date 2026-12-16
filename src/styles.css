@@ -221,6 +221,13 @@ html.theme-black h1, html.theme-black h2, html.theme-black h3 { letter-spacing: 
 .project-transcript > * { width: 100%; max-width: 56rem; margin-inline: auto; }
 .project-composer > * { max-width: 56rem; margin-inline: auto; }
 .project-workspace header > * { min-width: 0; }
+.project-view-picker { display: none; }
+@media (max-width: 900px), (max-height: 700px) {
+  .project-topbar { min-height: 64px; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; }
+  .project-view-tabs, .project-desktop-preview, .project-desktop-actions, .project-desktop-settings { display: none; }
+  .project-view-picker, .project-compact-actions { display: inline-flex; }
+}
+
 @media (min-width: 1024px) {
   .project-transcript { padding-block: 2rem; }
   .project-composer { padding-inline: 2rem; }

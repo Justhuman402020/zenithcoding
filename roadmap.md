@@ -113,3 +113,5 @@
 - [x] Fix chat history scrolling during builds on phones and desktop: bounded transcript, touch/wheel pause, shared latest-message control, saved-position restoration and progress-height following. Eight free regression tests and real project touch/desktop checks pass; physical iPhone Safari and live paid builds not tested.
 
 - [x] Match the taller second screenshot: full-height chat, compact bottom composer, full-width input, secondary controls in menus. Isolated layout checks passed at 320, 390, 690 and 1280 pixels with a 126px bottom area; eight scrolling tests passed. Requester test session is denied by existing owner admission, so actual signed-in screen verification remains unavailable; permissions unchanged.
+
+- [x] Match the supplied Lovable working-chat proportions: real signed-in chat measures 586px of messages and a 118px bottom area at 772×768; five sizes, six view choices, touch/wheel scrolling, simulated incoming progress, typing and reduced-height checks passed. Eight scrolling tests and build OK. Native iPhone Safari/keyboard and live builds not tested; no paid calls.

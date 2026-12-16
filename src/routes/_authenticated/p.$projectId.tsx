@@ -2090,7 +2090,7 @@ function ProjectEditor() {
     <div className="project-workspace h-[100dvh] w-full min-w-0 flex flex-col bg-background overflow-hidden">
       <BuildApprovalHost />
       {/* Header */}
-      <header className="min-h-12 border-b grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-1 px-3 py-1.5 shrink-0 bg-background sm:flex sm:gap-3">
+      <header className="project-topbar min-h-12 border-b grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-1 px-3 py-1.5 shrink-0 bg-background sm:flex sm:gap-3">
         <Sheet open={sidebarOpen} onOpenChange={setSidebarOpen}>
           <SheetTrigger asChild>
             <button
@@ -2179,17 +2179,33 @@ function ProjectEditor() {
           onChange={(e) => void importZip(e.target.files?.[0])}
         />
         <div className="flex shrink-0 items-center justify-end gap-0.5 sm:ml-auto sm:gap-1">
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button size="icon" variant="outline" className="project-view-picker h-9 w-9 shrink-0 rounded-full" aria-label="Choose project view" title={`Current view: ${tab}`}>
+                {tab === "chat" ? <MessageSquare className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuLabel>Project views</DropdownMenuLabel>
+              {(["chat", "preview", "code", "assets", "history", "brain"] as const).map((view) => (
+                <DropdownMenuItem key={view} onSelect={() => setTab(view)}>
+                  {view === tab ? <Check className="h-4 w-4" /> : <span className="w-4" />}
+                  {view.charAt(0).toUpperCase() + view.slice(1)}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
           <Button
             size="icon"
             variant={tab === "preview" ? "secondary" : "outline"}
             onClick={() => setTab("preview")}
-            className="h-9 w-9 shrink-0 rounded-full"
+            className="project-desktop-preview h-9 w-9 shrink-0 rounded-full"
             title="Open preview"
             aria-label="Open preview"
           >
             <Play className="h-4 w-4 fill-current" />
           </Button>
-          <div className="hidden items-center gap-1 sm:flex">
+          <div className="project-desktop-actions hidden items-center gap-1 sm:flex">
           <Button
           size="sm"
           variant="ghost"
@@ -2250,7 +2266,7 @@ function ProjectEditor() {
           <BackendBadge projectId={projectId} compact />
           </div>
           <DropdownMenu>
-            <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" className="h-8 w-8 sm:hidden" aria-label="Project actions"><ChevronDown className="h-4 w-4" /></Button></DropdownMenuTrigger>
+            <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" className="project-compact-actions h-8 w-8 sm:hidden" aria-label="Project actions"><ChevronDown className="h-4 w-4" /></Button></DropdownMenuTrigger>
             <DropdownMenuContent align="end">
               <DropdownMenuItem onSelect={() => { void refreshFiles(); setPreviewKey((k) => k + 1); setTab("preview"); }}><RefreshCw className="h-4 w-4" />Rebuild preview</DropdownMenuItem>
               <DropdownMenuItem disabled={reverting} onSelect={() => void revertToLastStable()}><Undo2 className="h-4 w-4" />Revert last build</DropdownMenuItem>
@@ -2276,7 +2292,7 @@ function ProjectEditor() {
           <Link
           to="/p/$projectId/settings"
           params={{ projectId }}
-          className="hidden h-9 w-9 sm:inline-flex items-center justify-center rounded-md text-muted-foreground hover:text-primary hover:bg-accent/40"
+          className="project-desktop-settings hidden h-9 w-9 sm:inline-flex items-center justify-center rounded-md text-muted-foreground hover:text-primary hover:bg-accent/40"
           title="Project settings, domains and publishing"
           aria-label="Project settings"
           >
@@ -2297,7 +2313,7 @@ function ProjectEditor() {
       )}
 
       {/* Tabs */}
-      <nav aria-label="Project views" className="flex min-w-0 overflow-x-auto border-b shrink-0 bg-background">
+      <nav aria-label="Project views" className="project-view-tabs flex min-w-0 overflow-x-auto border-b shrink-0 bg-background">
         {([
           { k: "chat", label: "Chat", icon: MessageSquare },
           { k: "preview", label: "Preview", icon: Eye },
@@ -2950,7 +2966,7 @@ function ProjectEditor() {
                     placeholder={isBusy || queuePaused ? "Add the next instruction to the queue…" : "Ask Code Haven to build…"}
                     disabled={!token}
                     rows={2}
-                    className="resize-none w-full h-[60px] min-h-[60px] max-h-[20dvh] border-0 bg-transparent shadow-none px-3 py-2.5 text-base leading-relaxed focus-visible:ring-0"
+                    className="resize-none w-full h-[52px] min-h-[52px] max-h-[20dvh] border-0 bg-transparent shadow-none px-3 py-2.5 text-base leading-relaxed focus-visible:ring-0"
                   />
                   <div className="flex items-center gap-1 px-2 pb-2">
                     <Popover><PopoverTrigger asChild><Button type="button" size="icon" variant="ghost" className="h-10 w-10 shrink-0" aria-label="Chat tools"><Plus className="h-4 w-4" /></Button></PopoverTrigger><PopoverContent side="top" align="start" className="w-auto max-w-[calc(100vw-1.5rem)]"><div className="flex flex-wrap items-center gap-1">                    <Button type="button" size="icon" variant="ghost" className="h-10 w-10 shrink-0" onClick={() => fileInputRef.current?.click()} title="Attach image or video">
