@@ -11,6 +11,7 @@ import { ClaudeBuildSettings } from "./ClaudeBuildSettings";
 import { OpenAIBuildSettings } from "./OpenAIBuildSettings";
 import { AgentRoster, AgentRosterProvider } from "./AgentRoster";
 import { SavedBuildKeyEye } from "./SavedBuildKeyEye";
+import { DirectBuildSettings } from "./DirectBuildSettings";
 export function BuildEngineSettings({ rows, providers }: { rows: Awaited<ReturnType<typeof getModelBoard>>["rows"]; providers: Awaited<ReturnType<typeof getModelBoard>>["providers"] }) {
   const load = useServerFn(getWorkspaceAI);
   const save = useServerFn(saveWorkspaceAI);
@@ -42,7 +43,7 @@ export function BuildEngineSettings({ rows, providers }: { rows: Awaited<ReturnT
       <div className="grid min-w-0 flex-1 gap-3 sm:grid-cols-2">{(["text", "image"] as const).map((kind) => <BuildModelPicker key={kind} kind={kind} models={router?.models ?? []} provider={router?.provider} selected={settings[kind]?.model ?? ""} mainModel={settings.text?.model ?? null} onSelect={(model) => { if (router) setSettings({ ...settings, [kind]: pick(`${router.provider}|${model}`) }); }} />)}</div>
     </div>
     <AgentRoster engine="openrouter" />
-    <div className="grid gap-5 lg:grid-cols-2"><ClaudeBuildSettings /><OpenAIBuildSettings /></div>
+    <div className="grid gap-5 lg:grid-cols-2"><ClaudeBuildSettings /><OpenAIBuildSettings /><DirectBuildSettings provider="xai" /><DirectBuildSettings provider="perplexity" /><DirectBuildSettings provider="kimi" /></div>
     <label className="flex flex-wrap items-center gap-3 text-sm">Chat helper<select aria-label="Chat engine" className="border rounded-md bg-background p-2" value={settings.chatEngine} onChange={(e) => setSettings({ ...settings, chatEngine: e.target.value })}><option value="openrouter">OpenRouter</option><option value="ollama">Previous Ollama setup</option><option value="chosen">Chosen models</option></select></label>
     <Button disabled={busy} onClick={async () => { setBusy(true); try { await save({ data: { ...settings, chatEngine: settings.chatEngine as "openrouter" | "ollama" | "chosen" } }); toast.success("Saved for new builds"); } catch (e: any) { toast.error(e.message); } finally { setBusy(false); } }}>Save</Button>
     <p className="text-xs text-muted-foreground">Planning: Cloudflare only. Running builds keep their starting engine.</p>

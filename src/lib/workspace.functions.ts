@@ -3,6 +3,7 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
 import { isOwner, sectionTotals } from "./owner-policy";
 import type { RouterModel } from "./openrouter-catalog";
+import { DIRECT_BUILD_CONFIG, isDirectBuildProvider } from "./direct-build";
 export const verifyWorkspaceAccess = createServerFn({ method: "GET" }).middleware([requireSupabaseAuth]).handler(async ({ context }) => {
   const { data, error } = await context.supabase.rpc("workspace_session_allowed");
   if (error) throw new Error("Access check unavailable");
@@ -80,7 +81,7 @@ export const getBuildRouterModels = createServerFn({ method: "GET" }).middleware
   return { active: true, provider: BUILD_ROUTER_ID, models: r.ok ? r.models : [], error: r.ok ? null : r.error };
 });
 export const revealSavedBuildKey = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
-  .inputValidator((d) => z.object({ provider: z.enum(["openrouter", "openai", "claude"]) }).parse(d))
+  .inputValidator((d) => z.object({ provider: z.enum(["openrouter", "openai", "claude", "xai", "perplexity", "kimi"]) }).parse(d))
   .handler(async ({ data, context }) => {
     await ownerOnly(context);
     const { setResponseHeader } = await import("@tanstack/react-start/server");

@@ -5,9 +5,10 @@ import { toast } from "sonner";
 import { revealSavedBuildKey } from "@/lib/workspace.functions";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
+import type { EditorBuildEngine } from "@/lib/direct-build";
 
 type Props = {
-  provider: "openrouter" | "openai" | "claude";
+  provider: EditorBuildEngine;
   label: string;
 };
 

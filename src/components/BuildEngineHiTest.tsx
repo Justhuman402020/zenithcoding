@@ -2,8 +2,9 @@ import { useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { testEngineHi } from "@/lib/engine-hi.functions";
 import { Button } from "@/components/ui/button";
+import type { EditorBuildEngine } from "@/lib/direct-build";
 
-export function BuildEngineHiTest({ engine, provider, model }: { engine: "openrouter" | "claude" | "openai"; provider?: string | undefined; model: string }) {
+export function BuildEngineHiTest({ engine, provider, model }: { engine: EditorBuildEngine; provider?: string | undefined; model: string }) {
   const test = useServerFn(testEngineHi);
   const [testing, setTesting] = useState(false);
   const [result, setResult] = useState<{ ok: boolean; reply: string; ms: number } | null>(null);

@@ -1,6 +1,9 @@
 // Pure rules for the build-agent roster: slot names, which requests use an
 // agent, agents are unlimited, and which failures pause an agent.
-export type AgentEngine = "openrouter" | "openai" | "claude";
+import { buildEngineLabel, type EditorBuildEngine } from "./direct-build";
+
+export type AgentEngine = EditorBuildEngine;
+export const agentEngineLabel = buildEngineLabel;
 export type AgentState = "ready" | "working" | "paused";
 
 export function ordinal(n: number): string {
@@ -9,9 +12,14 @@ export function ordinal(n: number): string {
 }
 
 /** Only real builds on a chosen provider take an agent; planning, Cloudflare and image builds never do. */
-export function agentEngineFor(r: { planMode: boolean; editorAuto: boolean; imageBuild: boolean; openaiBuild: boolean; claudeBuild: boolean; ollamaBuild: boolean }): AgentEngine | null {
+export function agentEngineFor(r: { planMode: boolean; editorAuto: boolean; imageBuild: boolean; openaiBuild: boolean; claudeBuild: boolean; xaiBuild: boolean; perplexityBuild: boolean; kimiBuild: boolean; ollamaBuild: boolean }): AgentEngine | null {
   if (r.planMode || r.editorAuto || r.imageBuild || r.ollamaBuild) return null;
-  return r.openaiBuild ? "openai" : r.claudeBuild ? "claude" : "openrouter";
+  if (r.openaiBuild) return "openai";
+  if (r.claudeBuild) return "claude";
+  if (r.xaiBuild) return "xai";
+  if (r.perplexityBuild) return "perplexity";
+  if (r.kimiBuild) return "kimi";
+  return "openrouter";
 }
 
 /** Next slot number for an engine; there is no limit on how many agents you add. */

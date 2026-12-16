@@ -3,7 +3,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { ArrowDown, ArrowUp, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { ordinal, type AgentEngine } from "@/lib/agent-roster";
+import { agentEngineLabel, ordinal, type AgentEngine } from "@/lib/agent-roster";
 import { addAgent, listAgents, moveAgent, resumeAgent } from "@/lib/agent-roster.functions";
 
 type Roster = Awaited<ReturnType<typeof listAgents>>;
@@ -17,8 +17,6 @@ export function AgentRosterProvider({ children }: { children: ReactNode }) {
   useEffect(() => { void reload(); }, [reload]);
   return <Ctx.Provider value={{ roster, reload }}>{children}</Ctx.Provider>;
 }
-
-const NAMES: Record<AgentEngine, string> = { openrouter: "OpenRouter", openai: "ChatGPT", claude: "Claude" };
 
 /** "Add as agent" beside a model row; the first extra agent also saves your current build model as the 1st. */
 export function AddAgentButton({ engine, model, providerId, mainModel }: { engine: AgentEngine; model: string; providerId?: string | undefined; mainModel?: string | null | undefined }) {

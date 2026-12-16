@@ -22,9 +22,4 @@ export function ollamaBuildAllowed(isResume: boolean, savedProvider: string | nu
   return isResume && typeof savedProvider === "string" && savedProvider.startsWith("ollama-");
 }
 /** Saved engine wins over a changed header or toggle on recovery. */
-export function directBuildProvider(header: string | null, savedProvider: string | null | undefined): "openai" | "claude" | "ollama" | null {
-  if (savedProvider === OPENAI_BUILD_ID) return "openai";
-  if (savedProvider === "build-claude") return "claude";
-  if (savedProvider?.startsWith("ollama-")) return "ollama";
-  return header === "openai" || header === "claude" || header === "ollama" ? header : null;
-}
+export { directBuildProvider } from "./direct-build";

@@ -3,8 +3,9 @@ import { Cloud, Image as ImageIcon, Code2 } from "lucide-react";
 import { AlertDialog, AlertDialogContent, AlertDialogDescription, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { ProviderIcon } from "@/components/ProviderIcon";
+import type { EditorBuildEngine } from "@/lib/direct-build";
 
-export type ApprovalKind = "openrouter" | "openrouter-image" | "cloudflare" | "revert";
+export type ApprovalKind = EditorBuildEngine | "openrouter-image" | "cloudflare" | "revert";
 type Pending = { kind: ApprovalKind; message: string; resolve: (ok: boolean) => void };
 
 let open: ((p: Pending) => void) | null = null;
@@ -17,7 +18,7 @@ export function requestApproval(kind: ApprovalKind, message: string): Promise<bo
   });
 }
 
-const BADGE: Record<ApprovalKind, string> = { openrouter: "OpenRouter", "openrouter-image": "OpenRouter image", cloudflare: "Cloudflare", revert: "History" };
+const BADGE: Record<ApprovalKind, string> = { openrouter: "OpenRouter", openai: "ChatGPT", claude: "Claude", xai: "Grok", perplexity: "Perplexity", kimi: "Kimi", "openrouter-image": "OpenRouter image", cloudflare: "Cloudflare", revert: "History" };
 
 export function BuildApprovalHost() {
   const [p, setP] = useState<Pending | null>(null);

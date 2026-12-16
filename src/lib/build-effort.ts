@@ -1,15 +1,17 @@
 export const EFFORTS = ["auto", "low", "medium", "high", "xhigh", "max"] as const;
 export type BuildEffort = typeof EFFORTS[number];
-export type EffortEngine = "openrouter" | "openai" | "claude";
+import type { EditorBuildEngine } from "./direct-build";
+
+export type EffortEngine = EditorBuildEngine;
 export function parseEffort(value: unknown): BuildEffort {
   return EFFORTS.find((effort) => effort === value) ?? "auto";
 }
 export function normalizeEfforts(value: unknown): Record<EffortEngine, BuildEffort> {
   const row = value && typeof value === "object" ? value as Record<string, unknown> : {};
-  return { openrouter: parseEffort(row['openrouter']), openai: parseEffort(row['openai']), claude: "auto" };
+  return { openrouter: parseEffort(row['openrouter']), openai: parseEffort(row['openai']), claude: "auto", xai: "auto", perplexity: "auto", kimi: "auto" };
 }
 export function effortSupported(engine: EffortEngine, model: string, parameters: string[] = []) {
-  if (engine === "claude") return false; // The existing compatibility endpoint does not declare output_config support.
+  if (engine !== "openrouter" && engine !== "openai") return false; // These connections stay on their provider's automatic reasoning setting.
   if (engine === "openrouter") return parameters.includes("reasoning") || parameters.includes("reasoning.effort");
   return /^(o[134](?:-|$)|gpt-[5-9](?:[.-]|$))/.test(model);
 }

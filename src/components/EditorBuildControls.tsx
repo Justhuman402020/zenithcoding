@@ -1,11 +1,15 @@
 import { Image, Hammer, Lightbulb } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { buildEngineLabel, type EditorBuildEngine } from "@/lib/direct-build";
+
+const ENGINES: EditorBuildEngine[] = ["openrouter", "openai", "claude", "xai", "perplexity", "kimi"];
+
 export function EditorBuildControls({ mode, engine, onModeChange, onEngineChange }: {
   mode: "plan" | "build" | "image";
-  engine: "openrouter" | "openai" | "claude";
+  engine: EditorBuildEngine;
   onModeChange: (mode: "plan" | "build" | "image") => void;
-  onEngineChange: (engine: "openrouter" | "openai" | "claude") => void;
+  onEngineChange: (engine: EditorBuildEngine) => void;
 }) {
   return <div className="min-w-0 space-y-2">
     <div className="grid grid-cols-3 gap-1 rounded-md border border-border p-1" role="group" aria-label="Task mode">
@@ -19,9 +23,9 @@ export function EditorBuildControls({ mode, engine, onModeChange, onEngineChange
     </div>
     {mode !== "plan" && <div className="flex min-w-0 items-center justify-between gap-3">
       <span className="shrink-0 text-xs text-muted-foreground">Build with</span>
-      <Select value={engine} onValueChange={(value) => { if (value === "openrouter" || value === "openai" || value === "claude") onEngineChange(value); }}>
+      <Select value={engine} onValueChange={(value) => { if (value === "openrouter" || value === "openai" || value === "claude" || value === "xai" || value === "perplexity" || value === "kimi") onEngineChange(value); }}>
         <SelectTrigger aria-label="Build provider" className="h-9 w-40 min-w-0 text-xs"><SelectValue /></SelectTrigger>
-        <SelectContent><SelectItem value="openrouter">OpenRouter</SelectItem><SelectItem value="openai">ChatGPT</SelectItem><SelectItem value="claude">Claude</SelectItem></SelectContent>
+        <SelectContent>{ENGINES.map((item) => <SelectItem key={item} value={item}>{buildEngineLabel(item)}</SelectItem>)}</SelectContent>
       </Select>
     </div>}
   </div>;

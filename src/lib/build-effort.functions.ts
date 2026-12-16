@@ -9,7 +9,7 @@ export const getBuildEfforts = createServerFn({ method: "GET" }).middleware([req
   return normalizeEfforts(data?.build_efforts);
 });
 export const saveBuildEfforts = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
-  .inputValidator((input) => z.object({ openrouter: z.enum(EFFORTS), openai: z.enum(EFFORTS), claude: z.literal("auto") }).parse(input))
+  .inputValidator((input) => z.object({ openrouter: z.enum(EFFORTS), openai: z.enum(EFFORTS), claude: z.literal("auto"), xai: z.literal("auto"), perplexity: z.literal("auto"), kimi: z.literal("auto") }).parse(input))
   .handler(async ({ data, context }) => {
     const { data: auth } = await context.supabase.auth.getUser();
     if (!isOwner(auth.user)) throw new Error("Not available");

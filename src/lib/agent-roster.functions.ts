@@ -3,7 +3,7 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { z } from "zod";
 import { nextSlot, totalsFor, jobUsage, type AgentEngine } from "./agent-roster";
 
-const engine = z.enum(["openrouter", "openai", "claude"]);
+const engine = z.enum(["openrouter", "openai", "claude", "xai", "perplexity", "kimi"]);
 const modelId = z.string().min(1).max(200).regex(/^[\w.:/@+-]+$/);
 
 export const listAgents = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
