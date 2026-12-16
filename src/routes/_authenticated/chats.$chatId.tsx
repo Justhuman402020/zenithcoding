@@ -79,13 +79,13 @@ function ChatPage() {
   useEffect(() => { if (queueChat.current === chatId) saveQueue(chatId, queue); }, [queue]);
   const previewProject = attachedPreviewProject(data?.chat.projectId ?? null, openedPreview);
   useEffect(() => { setOpenedPreview(null); }, [chatId, data?.chat.projectId]);
-  const { scrollRef, scrollHandlers, showJumpDown, jumpToLatest } = useChatScroll(data);
+  const { scrollRef, scrollHandlers, showJumpDown, jumpToLatest, restoreScroll } = useChatScroll(data);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const reload = useCallback(() => load({ data: { id: chatId } }).then(setData).catch((e) => toast.error(String(e?.message ?? e))), [chatId, load]);
   useEffect(() => { void reload(); inputRef.current?.focus(); }, [reload]);
   useEffect(() => {
     const saved = sessionStorage.getItem(`work-scroll:${chatId}`);
-    if (saved != null && data) requestAnimationFrame(() => { const el = scrollRef.current; if (el) el.scrollTop = Number(saved); });
+    if (saved != null && data) requestAnimationFrame(() => restoreScroll(Number(saved)));
   }, [chatId, data?.chat.id]);
   const panelEngine = ai?.chatEngine === "chosen" || ai?.chatEngine === "ollama" ? ai.chatEngine : null;
   const wide = () => typeof window !== "undefined" && window.matchMedia("(min-width: 1024px)").matches;

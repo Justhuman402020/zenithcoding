@@ -49,4 +49,10 @@ describe("reading chat history during builds", () => {
     el.scrollTop = 200; update(); expect(el.scrollTop).toBe(200);
   });
 
+  it("returning from work details keeps the saved reading position during new output", () => {
+    const { chat, el, update } = setup(); chat.restoreScroll(250);
+    el.scrollHeight = 1300; update(); chat.scrollHandlers.onScroll();
+    expect(el.scrollTop).toBe(250);
+  });
+
 });

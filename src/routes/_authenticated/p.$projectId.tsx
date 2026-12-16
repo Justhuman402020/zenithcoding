@@ -1044,11 +1044,11 @@ function ProjectEditor() {
     },
   });
 
-  const { scrollRef, scrollHandlers, showJumpDown, jumpToLatest } = useChatScroll(messages, tab);
+  const { scrollRef, scrollHandlers, showJumpDown, jumpToLatest, restoreScroll } = useChatScroll(messages, tab);
   useEffect(() => {
     if (!chatReady || tab !== "chat") return;
     const saved = sessionStorage.getItem(`work-scroll:${projectId}`);
-    if (saved != null) requestAnimationFrame(() => { if (scrollRef.current) scrollRef.current.scrollTop = Number(saved); });
+    if (saved != null) requestAnimationFrame(() => restoreScroll(Number(saved)));
   }, [chatReady, projectId, tab]);
 
   setMessagesRef.current = setMessages as unknown as (

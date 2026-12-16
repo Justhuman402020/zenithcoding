@@ -14,6 +14,14 @@ export function useChatScroll(content: unknown, view?: unknown) {
     const el = scrollRef.current;
     if (el) { el.scrollTop = el.scrollHeight; lastTop.current = el.scrollTop; }
   };
+  const restoreScroll = (top: number) => {
+    const el = scrollRef.current;
+    if (!el || !Number.isFinite(top)) return;
+    following.current = false;
+    el.scrollTop = top;
+    lastTop.current = el.scrollTop;
+    setShowJumpDown(el.scrollHeight - el.scrollTop - el.clientHeight >= 8);
+  };
   useEffect(() => {
     let frame = 0;
     const follow = () => {
@@ -60,5 +68,5 @@ export function useChatScroll(content: unknown, view?: unknown) {
       lastTop.current = el.scrollTop;
     },
   };
-  return { scrollRef, scrollHandlers, showJumpDown, jumpToLatest };
+  return { scrollRef, scrollHandlers, showJumpDown, jumpToLatest, restoreScroll };
 }
