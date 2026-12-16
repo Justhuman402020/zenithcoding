@@ -1,3 +1,4 @@
+import { useChatScroll } from "@/hooks/use-chat-scroll";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -78,14 +79,13 @@ function ChatPage() {
   useEffect(() => { if (queueChat.current === chatId) saveQueue(chatId, queue); }, [queue]);
   const previewProject = attachedPreviewProject(data?.chat.projectId ?? null, openedPreview);
   useEffect(() => { setOpenedPreview(null); }, [chatId, data?.chat.projectId]);
-  const bottomRef = useRef<HTMLDivElement>(null);
+  const { scrollRef, scrollHandlers, showJumpDown, jumpToLatest } = useChatScroll(data);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const reload = useCallback(() => load({ data: { id: chatId } }).then(setData).catch((e) => toast.error(String(e?.message ?? e))), [chatId, load]);
   useEffect(() => { void reload(); inputRef.current?.focus(); }, [reload]);
-  useEffect(() => { bottomRef.current?.scrollIntoView({ behavior: "smooth" }); }, [data?.messages.length]);
   useEffect(() => {
     const saved = sessionStorage.getItem(`work-scroll:${chatId}`);
-    if (saved != null && data) requestAnimationFrame(() => { const el = document.querySelector('[data-work-chat-scroll]'); if (el) el.scrollTop = Number(saved); });
+    if (saved != null && data) requestAnimationFrame(() => { const el = scrollRef.current; if (el) el.scrollTop = Number(saved); });
   }, [chatId, data?.chat.id]);
   const panelEngine = ai?.chatEngine === "chosen" || ai?.chatEngine === "ollama" ? ai.chatEngine : null;
   const wide = () => typeof window !== "undefined" && window.matchMedia("(min-width: 1024px)").matches;
@@ -247,7 +247,7 @@ function ChatPage() {
       </div>}
       <div className="flex min-h-0 min-w-0 flex-1">
       <div className={`${previewProject ? "hidden lg:flex lg:w-[42%] lg:max-w-xl lg:border-r" : "flex flex-1"} min-h-0 min-w-0 flex-col`}>
-      <main data-work-chat-scroll className="min-h-0 min-w-0 flex-1 overflow-y-auto px-4 py-5">
+      <main ref={scrollRef} {...scrollHandlers} role="log" aria-label="Chat messages" data-work-chat-scroll className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-y-contain px-4 py-5">
         <div className="mx-auto max-w-2xl space-y-4">
           {items.length === 0 && <p className="text-center text-sm text-muted-foreground mt-10">Tell me what you want to build, or attach a project with + to check it.</p>}
           {items.map((it, index) => it.kind === "msg" ? (
@@ -292,9 +292,9 @@ function ChatPage() {
             </div>
           ))}
           {busy && <div className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />Thinking…</div>}
-          <div ref={bottomRef} />
         </div>
       </main>
+      {showJumpDown && <button type="button" aria-label="Jump to latest message" onClick={jumpToLatest} className="shrink-0 self-center rounded-full border border-border bg-card px-3 py-1.5 text-xs">↓ Jump to latest</button>}
       <footer className="shrink-0 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
         <div className="mx-auto max-w-2xl flex flex-wrap gap-2 mb-2">
           <Button size="sm" variant="outline" title={`Image goes to your chat model (${ai?.chatEngine === "ollama" ? "Ollama" : ai?.chatEngine === "chosen" ? "Chosen model" : "OpenRouter"})`} aria-label="Attach image" onClick={() => imageRef.current?.click()}><ImagePlus className="h-4 w-4" /></Button>

@@ -1,4 +1,5 @@
 import { cn } from "@/lib/utils";
+import { useChatScroll } from "@/hooks/use-chat-scroll";
 import { useRunClock } from "@/hooks/use-run-clock";
 import { durationLabel } from "@/lib/work-log";
 import { uploadRows } from "@/lib/zip-upload";
@@ -449,8 +450,6 @@ function ProjectEditor() {
   const [importSession, setImportSession] = useState(false);
   const [rebuildDismissed, setRebuildDismissed] = useState(false);
   const [nextBuildPrompts, setNextBuildPrompts] = useState<string[]>([]);
-  const stickToBottomRef = useRef(true);
-  const [showJumpDown, setShowJumpDown] = useState(false);
   const [isOnline, setIsOnline] = useState(true);
   // Auto-switch: when a model stops mid-work, count 0→10 then hand the job to
   // the next available model. Turning it off stops all automatic picking.
@@ -514,12 +513,6 @@ function ProjectEditor() {
   const continuedMessagesRef = useRef<Set<string>>(new Set());
   const requestKeyRef = useRef<string | null>(null);
   const tokenRef = useRef<string | null>(null);
-  const scrollRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!chatReady || tab !== "chat") return;
-    const saved = sessionStorage.getItem(`work-scroll:${projectId}`);
-    if (saved != null) requestAnimationFrame(() => { if (scrollRef.current) scrollRef.current.scrollTop = Number(saved); });
-  }, [chatReady, projectId, tab]);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
@@ -1050,6 +1043,13 @@ function ProjectEditor() {
       setTimeout(() => inputRef.current?.focus(), 50);
     },
   });
+
+  const { scrollRef, scrollHandlers, showJumpDown, jumpToLatest } = useChatScroll(messages, tab);
+  useEffect(() => {
+    if (!chatReady || tab !== "chat") return;
+    const saved = sessionStorage.getItem(`work-scroll:${projectId}`);
+    if (saved != null) requestAnimationFrame(() => { if (scrollRef.current) scrollRef.current.scrollTop = Number(saved); });
+  }, [chatReady, projectId, tab]);
 
   setMessagesRef.current = setMessages as unknown as (
     updater: (messages: UIMessage[]) => UIMessage[],
@@ -1734,17 +1734,6 @@ function ProjectEditor() {
     setPreviewKey((k) => k + 1);
   }, [messages]);
 
-  // auto-scroll chat
-  useEffect(() => {
-    const el = scrollRef.current;
-    if (!el) return;
-    // Only follow new output while the user is at the bottom; reading earlier
-    // messages pauses auto-scroll until they scroll back or tap the arrow.
-    if (!stickToBottomRef.current) return;
-    const frame = requestAnimationFrame(() => el.scrollTo({ top: el.scrollHeight, behavior: isStreaming ? "auto" : "smooth" }));
-    return () => cancelAnimationFrame(frame);
-  }, [messages, isStreaming]);
-
   // keep input focused
   useEffect(() => {
     if (chatReady) inputRef.current?.focus();
@@ -2340,11 +2329,7 @@ function ProjectEditor() {
               <button
                 type="button"
                 aria-label="Jump to latest message"
-                onClick={() => {
-                  stickToBottomRef.current = true;
-                  setShowJumpDown(false);
-                  scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
-                }}
+                onClick={jumpToLatest}
                 className="absolute bottom-3 left-1/2 -translate-x-1/2 z-10 rounded-full border border-border bg-card px-3 py-1.5 text-xs text-foreground shadow-lg hover:bg-muted"
               >
                 ↓ {isBusy ? "Latest progress" : "Jump to latest"}
@@ -2352,16 +2337,11 @@ function ProjectEditor() {
             )}
             <div
               ref={scrollRef}
-              onScroll={(e) => {
-                const el = e.currentTarget;
-                const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
-                if (stickToBottomRef.current !== atBottom) {
-                  stickToBottomRef.current = atBottom;
-                  setShowJumpDown(!atBottom);
-                }
-              }}
+              {...scrollHandlers}
+              role="log"
+              aria-label="Project messages"
               data-work-chat-scroll
-              className="project-transcript min-w-0 flex-1 overflow-y-auto px-4 py-5 space-y-4"
+              className="project-transcript min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-y-contain px-4 py-5 space-y-4"
             >
               {chatReady && messages.length === 0 && (
                 <div className="text-center py-12 space-y-3">

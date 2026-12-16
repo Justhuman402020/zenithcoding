@@ -1,0 +1,64 @@
+import { useEffect, useRef, useState } from "react";
+
+/** Follow output only until the reader starts scrolling into history. */
+export function useChatScroll(content: unknown, view?: unknown) {
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const following = useRef(true);
+  const touching = useRef(false);
+  const lastTop = useRef(0);
+  const [showJumpDown, setShowJumpDown] = useState(false);
+  const pause = () => { following.current = false; setShowJumpDown(true); };
+  const jumpToLatest = () => {
+    following.current = true;
+    setShowJumpDown(false);
+    const el = scrollRef.current;
+    if (el) { el.scrollTop = el.scrollHeight; lastTop.current = el.scrollTop; }
+  };
+  useEffect(() => {
+    let frame = 0;
+    const follow = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        // Check again inside the frame: a swipe may have started since rendering.
+        if (following.current && !touching.current) jumpToLatest();
+      });
+    };
+    follow();
+    const el = scrollRef.current;
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(follow);
+    if (el) {
+      observer?.observe(el);
+      for (const child of el.children) observer?.observe(child);
+    }
+    return () => { cancelAnimationFrame(frame); observer?.disconnect(); };
+  }, [content, view]);
+  const scrollHandlers = {
+    onTouchStart: () => { touching.current = true; pause(); },
+    onTouchEnd: () => {
+      touching.current = false;
+      const el = scrollRef.current;
+      if (el && el.scrollHeight - el.scrollTop - el.clientHeight < 8) jumpToLatest();
+    },
+    onTouchCancel: () => { touching.current = false; },
+    onPointerDown: (event: React.PointerEvent<HTMLElement>) => { if (event.pointerType === "mouse") pause(); },
+    onKeyDown: (event: React.KeyboardEvent<HTMLElement>) => {
+      if (["ArrowUp", "PageUp", "Home"].includes(event.key)) pause();
+    },
+    onWheel: (event: React.WheelEvent<HTMLElement>) => { if (event.deltaY < 0) pause(); },
+    onScroll: () => {
+      const el = scrollRef.current;
+      if (!el) return;
+      // An explicit latest tap wins over the tail of an earlier swipe.
+      if (following.current && !touching.current && el.scrollTop < lastTop.current) {
+        jumpToLatest();
+        return;
+      }
+      if (!touching.current && el.scrollHeight - el.scrollTop - el.clientHeight < 8) {
+        following.current = true;
+        setShowJumpDown(false);
+      }
+      lastTop.current = el.scrollTop;
+    },
+  };
+  return { scrollRef, scrollHandlers, showJumpDown, jumpToLatest };
+}

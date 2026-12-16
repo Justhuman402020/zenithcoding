@@ -109,3 +109,5 @@
 
 - [x] Add Grok (xAI), Perplexity and Kimi build engines with encrypted tested keys, owner-only reveal/copy, complete model catalogs, model selection, agent rosters, explicit approval and resume snapshots. Preview build OK; targeted free tests pass.
 - [ ] Verify real key activation and an approved build for each new engine: needs the owner's provider keys and separate approval for billed inference; use only mocked free checks during implementation.
+
+- [x] Fix chat history scrolling during builds on phones and desktop: bounded transcript, touch/wheel pause, shared latest-message control and progress-height following. Seven free regression tests and real project touch/desktop checks pass; physical iPhone Safari and live paid builds not tested.
