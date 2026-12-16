@@ -118,3 +118,4 @@
 
 - [x] Preserve saved older turns, unanswered prompts, and visible in-flight messages; paginated project/side-chat history reads reject failures instead of wiping history. Fourteen history/scroll tests and build OK. Requester browser reaches Not available, so owner-screen verification remains blocked; access unchanged.
 - [x] Prepare the owner-requested publication of the history fix; basic security scan found no issues. Deployment completion must be checked separately after scheduling.
+- [x] Restore the direct Preview button and visible Chat, Preview, Code, Assets, History and Brain icons on phones and short screens while preserving the tall chat. Signed-in checks passed at 320, 390, 690 and 1280 pixels, including every view switch; 14 history/scroll tests and build OK. No paid calls or publishing performed.

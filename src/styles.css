@@ -223,9 +223,11 @@ html.theme-black h1, html.theme-black h2, html.theme-black h3 { letter-spacing: 
 .project-workspace header > * { min-width: 0; }
 .project-view-picker { display: none; }
 @media (max-width: 900px), (max-height: 700px) {
-  .project-topbar { min-height: 64px; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; }
-  .project-view-tabs, .project-desktop-preview, .project-desktop-actions, .project-desktop-settings { display: none; }
-  .project-view-picker, .project-compact-actions { display: inline-flex; }
+  .project-topbar { min-height: 48px; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; }
+  .project-view-tabs { display: flex; }
+  .project-desktop-preview { display: inline-flex; }
+  .project-desktop-actions, .project-desktop-settings, .project-view-picker { display: none; }
+  .project-compact-actions { display: inline-flex; }
 }
 
 @media (min-width: 1024px) {
