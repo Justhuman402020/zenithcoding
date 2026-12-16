@@ -111,3 +111,5 @@
 - [ ] Verify real key activation and an approved build for each new engine: needs the owner's provider keys and separate approval for billed inference; use only mocked free checks during implementation.
 
 - [x] Fix chat history scrolling during builds on phones and desktop: bounded transcript, touch/wheel pause, shared latest-message control, saved-position restoration and progress-height following. Eight free regression tests and real project touch/desktop checks pass; physical iPhone Safari and live paid builds not tested.
+
+- [x] Match the taller second screenshot: full-height chat, compact bottom composer, full-width input, secondary controls in menus. Isolated layout checks passed at 320, 390, 690 and 1280 pixels with a 126px bottom area; eight scrolling tests passed. Requester test session is denied by existing owner admission, so actual signed-in screen verification remains unavailable; permissions unchanged.

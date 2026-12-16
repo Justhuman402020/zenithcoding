@@ -295,7 +295,7 @@ function ChatPage() {
         </div>
       </main>
       {showJumpDown && <button type="button" aria-label="Jump to latest message" onClick={jumpToLatest} className="shrink-0 self-center rounded-full border border-border bg-card px-3 py-1.5 text-xs">↓ Jump to latest</button>}
-      <footer className="shrink-0 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+      <footer className="max-h-[40dvh] shrink-0 overflow-y-auto p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
         <div className="mx-auto max-w-2xl flex flex-wrap gap-2 mb-2">
           <Button size="sm" variant="outline" title={`Image goes to your chat model (${ai?.chatEngine === "ollama" ? "Ollama" : ai?.chatEngine === "chosen" ? "Chosen model" : "OpenRouter"})`} aria-label="Attach image" onClick={() => imageRef.current?.click()}><ImagePlus className="h-4 w-4" /></Button>
           {images.length > 0 && <Button size="sm" variant="ghost" onClick={() => setImages([])}>{images.length} image(s) <X className="h-3 w-3 ml-1" /></Button>}

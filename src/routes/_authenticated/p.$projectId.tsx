@@ -70,6 +70,7 @@ import {
   FileX2,
   ListTree,
   Paperclip,
+  Plus,
   Camera,
   X,
   Globe,
@@ -2805,7 +2806,7 @@ function ProjectEditor() {
               })()}
             </div>
             </div>
-            <form onSubmit={handleSend} className="project-composer relative shrink-0 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-background space-y-2">
+            <form onSubmit={handleSend} className="project-composer relative max-h-[40dvh] shrink-0 overflow-y-auto p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] bg-background space-y-2">
               {switchCountdown !== null ? (
                 <div className="flex items-center justify-between gap-2 rounded-lg border border-primary/40 bg-primary/10 px-3 py-2 text-xs">
                   <span>
@@ -2816,43 +2817,6 @@ function ProjectEditor() {
                   </button>
                 </div>
               ) : null}
-              <div className="flex min-w-0 items-center justify-between gap-2">
-                <Popover><PopoverTrigger asChild><Button type="button" variant="ghost" size="sm" className="h-7 min-w-0 gap-1.5 text-xs text-muted-foreground" aria-label="Model and usage settings"><Settings className="h-3.5 w-3.5 shrink-0" /><span className="truncate">Model & usage</span></Button></PopoverTrigger>
-                <PopoverContent align="start" side="top" className="w-80 max-w-[calc(100vw-1.5rem)] bg-popover text-popover-foreground">
-                <div className="flex flex-wrap items-center gap-3">
-                {isBusy && workClock.ms != null ? (
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-primary/40 px-2.5 py-0.5 text-[11px] text-primary tabular-nums" title="Time this job has been running">
-                    <Timer className="h-3 w-3" />
-                    {durationLabel(workClock.ms ?? 0)}
-                  </span>
-                ) : null}
-                {liveNeurons ? (
-                  <NeuronLog><span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground tabular-nums">
-                    ⚡ start {(liveNeurons.start / 1000).toFixed(1)}k · used {(liveNeurons.used / 1000).toFixed(1)}k · left {(Math.max(0, liveNeurons.cap - liveNeurons.start - liveNeurons.used) / 1000).toFixed(1)}k of {liveNeurons.cap / 1000}k
-                  </span></NeuronLog>
-                ) : null}
-                <NeuronsBar />
-                <ChatModelControls />
-                {activeModel ? (
-                  <span
-                    className={`inline-flex max-w-full items-center gap-1.5 break-all rounded-md border px-2.5 py-1 text-xs ${isBusy ? "border-primary/50 text-primary" : "text-muted-foreground"}`}
-                    title={isBusy ? "Model writing this reply" : "Model that wrote the last reply"}
-                  >
-                    <span className={`h-1.5 w-1.5 rounded-full ${isBusy ? "bg-primary animate-pulse" : "bg-muted-foreground"}`} />
-                    {activeModel}
-                  </span>
-                ) : null}
-                <button
-                  type="button"
-                  onClick={toggleAutoSwitch}
-                  className={`rounded-full border px-2.5 py-0.5 text-[11px] ${autoSwitch ? "border-primary/50 text-primary" : "text-muted-foreground"}`}
-                  title="When on, Forge switches to another model if one stops mid-work"
-                >
-                  Auto-switch: {autoSwitch ? "On" : "Off"}
-                </button>
-                </div></PopoverContent></Popover>
-                {isBusy && workClock.ms != null && <span className="flex shrink-0 items-center gap-1 text-xs tabular-nums text-muted-foreground"><Loader2 className="h-3 w-3 animate-spin" />{durationLabel(workClock.ms ?? 0)}</span>}
-              </div>
               {!isOnline && (
                 <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">
                   Offline — Code Haven keeps working on the server. You'll see where it is when you reconnect.
@@ -2908,35 +2872,6 @@ function ProjectEditor() {
                   ))}
                 </div>
               )}
-              <EditorBuildControls mode={mode} engine={buildProvider}
-                onModeChange={(next) => { setMode(next); modeRef.current = next; requestModeRef.current = null; }}
-                onEngineChange={(engine) => {
-                  setBuildProvider(engine);
-                  buildProviderRef.current = engine;
-                  window.localStorage.setItem("forge.build.provider", engine);
-                  window.localStorage.setItem("forge.build.openai", engine === "openai" ? "on" : "off");
-                  window.localStorage.setItem("forge.build.claude", engine === "claude" ? "on" : "off");
-                }} />
-              {!isStreaming && !remoteWorking && (
-                <details className="text-xs text-muted-foreground"><summary className="cursor-pointer py-1">Suggestions</summary><div className="flex gap-2 overflow-x-auto py-2">
-                  {[
-                    { icon: Wand2, label: "Refine the design" },
-                    { icon: Palette, label: "Change color scheme" },
-                    { icon: Zap, label: "Add a new section" },
-                    { icon: Sparkles, label: "Make it responsive" },
-                  ].map((s) => (
-                    <button
-                      key={s.label}
-                      type="button"
-                      onClick={() => { setInput(s.label); inputRef.current?.focus(); }}
-                      className="shrink-0 inline-flex items-center gap-1.5 rounded-full hairline-gold bg-card/50 px-3 py-1.5 text-xs text-muted-foreground hover:text-primary hover:bg-accent/40 transition-colors"
-                    >
-                      <s.icon className="h-3 w-3" />
-                      {s.label}
-                    </button>
-                  ))}
-                </div></details>
-              )}
               {attachments.length > 0 && (
                 <div className="flex gap-2 overflow-x-auto">
                   {attachments.map((a, i) => (
@@ -2960,7 +2895,7 @@ function ProjectEditor() {
               {showSkillMenu && (
                 <SkillMenu filter={slashMatch?.[1] ?? ""} onPick={pickSkill} />
               )}
-              <div className="flex gap-2 items-end">
+              <div className="flex min-w-0 flex-col gap-2">
                 <input
                   ref={fileInputRef}
                   type="file"
@@ -3015,10 +2950,10 @@ function ProjectEditor() {
                     placeholder={isBusy || queuePaused ? "Add the next instruction to the queue…" : "Ask Code Haven to build…"}
                     disabled={!token}
                     rows={2}
-                    className="resize-none w-full min-h-[64px] max-h-[30vh] border-0 bg-transparent shadow-none px-3 py-2.5 text-base leading-relaxed focus-visible:ring-0"
+                    className="resize-none w-full h-[60px] min-h-[60px] max-h-[20dvh] border-0 bg-transparent shadow-none px-3 py-2.5 text-base leading-relaxed focus-visible:ring-0"
                   />
                   <div className="flex items-center gap-1 px-2 pb-2">
-                    <Button type="button" size="icon" variant="ghost" className="h-10 w-10 shrink-0" onClick={() => fileInputRef.current?.click()} title="Attach image or video">
+                    <Popover><PopoverTrigger asChild><Button type="button" size="icon" variant="ghost" className="h-10 w-10 shrink-0" aria-label="Chat tools"><Plus className="h-4 w-4" /></Button></PopoverTrigger><PopoverContent side="top" align="start" className="w-auto max-w-[calc(100vw-1.5rem)]"><div className="flex flex-wrap items-center gap-1">                    <Button type="button" size="icon" variant="ghost" className="h-10 w-10 shrink-0" onClick={() => fileInputRef.current?.click()} title="Attach image or video">
                       <Paperclip className="h-4 w-4" />
                     </Button>
                     <Button type="button" size="icon" variant="ghost" className="h-10 w-10 shrink-0" onClick={() => cameraInputRef.current?.click()} title="Take photo or video">
@@ -3027,17 +2962,82 @@ function ProjectEditor() {
                     <Button type="button" size="icon" variant="ghost" className="h-10 w-10 shrink-0 font-mono text-base" onClick={() => { if (showSkillMenu) { setSkillMenuOpen(false); setDismissedSlash(input); } else { setSkillMenuOpen(true); setDismissedSlash(null); } }} title="Commands" aria-label="Commands" aria-expanded={showSkillMenu}>
                       /
                     </Button>
+                    <ScrolltideTemplates projectId={projectId} disabled={isBusy || !token} initialQuery={scrolltideQuery} openRequested={scrolltideOpen} onBuild={async (draftId, title) => {
+                      scrolltideDraftRef.current = draftId;
+                      try { await deliverMessage(`Build the approved Scrolltide template: ${title}`, [], "build"); }
+                      finally { scrolltideDraftRef.current = null; }
+                    }} />
+</div></PopoverContent></Popover>
+                    <Popover><PopoverTrigger asChild><Button type="button" variant="ghost" size="sm" className="h-10 min-w-0 gap-1.5 px-2 text-xs text-muted-foreground" aria-label="Model and usage settings"><Settings className="h-3.5 w-3.5 shrink-0" /><span className="truncate">{mode === "plan" ? "Plan" : mode === "image" ? "Image build" : "Build"}</span></Button></PopoverTrigger>
+                <PopoverContent align="start" side="top" className="w-80 max-h-[70dvh] overflow-y-auto max-w-[calc(100vw-1.5rem)] bg-popover text-popover-foreground">
+                <div className="flex flex-wrap items-center gap-3">
+                {isBusy && workClock.ms != null ? (
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-primary/40 px-2.5 py-0.5 text-[11px] text-primary tabular-nums" title="Time this job has been running">
+                    <Timer className="h-3 w-3" />
+                    {durationLabel(workClock.ms ?? 0)}
+                  </span>
+                ) : null}
+                {liveNeurons ? (
+                  <NeuronLog><span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground tabular-nums">
+                    ⚡ start {(liveNeurons.start / 1000).toFixed(1)}k · used {(liveNeurons.used / 1000).toFixed(1)}k · left {(Math.max(0, liveNeurons.cap - liveNeurons.start - liveNeurons.used) / 1000).toFixed(1)}k of {liveNeurons.cap / 1000}k
+                  </span></NeuronLog>
+                ) : null}
+                <NeuronsBar />
+                <ChatModelControls />
+                {activeModel ? (
+                  <span
+                    className={`inline-flex max-w-full items-center gap-1.5 break-all rounded-md border px-2.5 py-1 text-xs ${isBusy ? "border-primary/50 text-primary" : "text-muted-foreground"}`}
+                    title={isBusy ? "Model writing this reply" : "Model that wrote the last reply"}
+                  >
+                    <span className={`h-1.5 w-1.5 rounded-full ${isBusy ? "bg-primary animate-pulse" : "bg-muted-foreground"}`} />
+                    {activeModel}
+                  </span>
+                ) : null}
+                <button
+                  type="button"
+                  onClick={toggleAutoSwitch}
+                  className={`rounded-full border px-2.5 py-0.5 text-[11px] ${autoSwitch ? "border-primary/50 text-primary" : "text-muted-foreground"}`}
+                  title="When on, Forge switches to another model if one stops mid-work"
+                >
+                  Auto-switch: {autoSwitch ? "On" : "Off"}
+                </button>
+                </div><div className="mt-3 border-t border-border pt-3 space-y-3">              <EditorBuildControls mode={mode} engine={buildProvider}
+                onModeChange={(next) => { setMode(next); modeRef.current = next; requestModeRef.current = null; }}
+                onEngineChange={(engine) => {
+                  setBuildProvider(engine);
+                  buildProviderRef.current = engine;
+                  window.localStorage.setItem("forge.build.provider", engine);
+                  window.localStorage.setItem("forge.build.openai", engine === "openai" ? "on" : "off");
+                  window.localStorage.setItem("forge.build.claude", engine === "claude" ? "on" : "off");
+                }} />
+              {!isStreaming && !remoteWorking && (
+                <details className="text-xs text-muted-foreground"><summary className="cursor-pointer py-1">Suggestions</summary><div className="flex gap-2 overflow-x-auto py-2">
+                  {[
+                    { icon: Wand2, label: "Refine the design" },
+                    { icon: Palette, label: "Change color scheme" },
+                    { icon: Zap, label: "Add a new section" },
+                    { icon: Sparkles, label: "Make it responsive" },
+                  ].map((s) => (
+                    <button
+                      key={s.label}
+                      type="button"
+                      onClick={() => { setInput(s.label); inputRef.current?.focus(); }}
+                      className="shrink-0 inline-flex items-center gap-1.5 rounded-full hairline-gold bg-card/50 px-3 py-1.5 text-xs text-muted-foreground hover:text-primary hover:bg-accent/40 transition-colors"
+                    >
+                      <s.icon className="h-3 w-3" />
+                      {s.label}
+                    </button>
+                  ))}
+                </div></details>
+              )}
+</div></PopoverContent></Popover>
+                    {isBusy && workClock.ms != null && <span className="min-w-0 truncate text-xs tabular-nums text-muted-foreground">{durationLabel(workClock.ms ?? 0)}</span>}
                     <div className="flex-1" />
                     {input.trim() ? (
                       <Button type="button" size="icon" variant="ghost" className="h-10 w-10 shrink-0" onClick={handOver} disabled={handingOver} title="Send to my other device" aria-label="Send to my other device">
                         <UserRound className="h-4 w-4" />
                       </Button>
                     ) : null}
-                    <ScrolltideTemplates projectId={projectId} disabled={isBusy || !token} initialQuery={scrolltideQuery} openRequested={scrolltideOpen} onBuild={async (draftId, title) => {
-                      scrolltideDraftRef.current = draftId;
-                      try { await deliverMessage(`Build the approved Scrolltide template: ${title}`, [], "build"); }
-                      finally { scrolltideDraftRef.current = null; }
-                    }} />
                     {isBusy ? (
                       <Button
                         type="button"
