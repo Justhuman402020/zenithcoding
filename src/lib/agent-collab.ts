@@ -1,0 +1,30 @@
+// Pure rules for agent question cards and inbox ordering (unit-tested).
+export type QOption = { label: string; description?: string; in_use?: boolean };
+export type QInput = { header: string; question: string; options?: QOption[]; multi_select?: boolean };
+
+export function validateQuestion(q: QInput): string | null {
+  if (!q.header.trim() || q.header.length > 40) return "header must be 1–40 characters";
+  const text = q.question.trim();
+  if (!text.endsWith("?")) return "ask exactly one question ending with ?";
+  if ((text.match(/\?/g) ?? []).length > 1) return "one question per card — call ask_question again for the next one";
+  if ((q.options?.length ?? 0) > 4) return "at most 4 options; the card already has an Other box";
+  if (q.multi_select && !(q.options?.length)) return "multi_select needs options";
+  const labels = (q.options ?? []).map((o) => o.label.trim().toLowerCase());
+  if (labels.some((l) => !l) || new Set(labels).size !== labels.length) return "options need distinct labels";
+  if (labels.some((l) => l === "other")) return "don't add an Other option; the card has one";
+  return null;
+}
+
+/** The message the agent receives when the owner answers a card. */
+export function answerMessage(header: string, question: string, answer: string) {
+  return `<question_answer header="${header.replace(/"/g, "'")}">\n<question>${question}</question>\n<answer>${answer}</answer>\n</question_answer>`;
+}
+
+export type InboxRow = { id: string; mode: "now" | "queued"; position: number; status: string; content: string };
+/** "Now" messages due at the next step, oldest first. */
+export const dueNow = (rows: InboxRow[]) => rows.filter((r) => r.status === "pending" && r.mode === "now").sort((a, b) => a.position - b.position);
+/** Next queued message to run after the current task, unless stopped. */
+export const nextQueued = (rows: InboxRow[], stopped: boolean) =>
+  stopped ? null : rows.filter((r) => r.status === "pending" && r.mode === "queued").sort((a, b) => a.position - b.position)[0] ?? null;
+
+export const NOW_NOTE = "The owner sent this while you were working. First reply with one short line (max 25 words) saying what you're doing and when you'll get to it, add it to the task list with update_tasks, then adjust course or fold it in. Don't abandon in-progress work unless told to stop.";
