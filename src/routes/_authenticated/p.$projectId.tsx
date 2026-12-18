@@ -117,7 +117,7 @@ import { getCollab, pauseInbox, sendToInbox } from "@/lib/agent-collab.functions
 import { getDraft, saveDraft, clearDraft } from "@/lib/chat-drafts.functions";
 import { draftAction } from "@/lib/draft-handover";
 import { UserRound, X as XIcon } from "lucide-react";
-import { InboxTray, NextStepChips, QuestionCard, type Q as AgentQ } from "@/components/AgentCollab";
+import { InboxTray, NextStepChips, PublishRequestCard, QuestionCard, type Q as AgentQ } from "@/components/AgentCollab";
 import { commandMode } from "@/lib/brain-skills";
 import { SkillMenu } from "@/components/SkillMenu";
 import { AssetsPanel } from "@/components/AssetsPanel";
@@ -1971,7 +1971,7 @@ function ProjectEditor() {
       setSlug(cleanSlug);
       setPublished(true);
       setPublishOpen(false);
-      toast.success(builtFiles && builtFiles.length ? "Built & published" : "Site published");
+      toast.success(builtFiles && builtFiles.length ? "Built & published" : "Site published", { description: `${window.location.origin}/s/${cleanSlug}` });
     } catch (e: any) {
       toast.error(e?.message || "Publish failed");
     } finally {
@@ -2751,7 +2751,11 @@ function ProjectEditor() {
                 </button>
               ) : null}
               {collab.data?.questions.map((q: AgentQ) => (
-                <QuestionCard key={q.id} projectId={projectId} q={q} onAnswer={(m) => void sendAnswer(m)} />
+                q.kind === "publish"
+                  ? <PublishRequestCard key={q.id} projectId={projectId} q={q}
+                      address={typeof window === "undefined" || !normalizeSlug(slugDraft) ? "" : `${window.location.origin}/s/${normalizeSlug(slugDraft)}`}
+                      onPublish={() => void handlePublish()} />
+                  : <QuestionCard key={q.id} projectId={projectId} q={q} onAnswer={(m) => void sendAnswer(m)} />
               ))}
               {isBusy && collab.data?.inbox.length ? <InboxTray projectId={projectId} items={collab.data.inbox} /> : null}
               {!isBusy && collab.data?.suggestions.length ? (

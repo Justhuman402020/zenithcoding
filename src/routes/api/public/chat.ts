@@ -755,7 +755,7 @@ export const Route = createFileRoute("/api/public/chat")({
         };
         const collabHolder: { suggestions: import("@/lib/next-steps").Suggestion[] | null } = { suggestions: null };
         const collabChecks: string[] = [];
-        const collabTools = (await import("@/lib/agent-collab.server")).createCollabTools({ projectId, userId, jobId, checks: collabChecks, holder: collabHolder });
+        const collabTools = (await import("@/lib/agent-collab.server")).createCollabTools({ projectId, userId, jobId, checks: collabChecks, holder: collabHolder, mode: planMode ? "plan" : imageBuild ? "image" : "build" });
         Object.assign(allTools, collabTools);
         // Plan mode is read-only: it can look at the project but never change it.
         const tools = planMode

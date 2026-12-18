@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import { isPublishRequest } from "./agent-collab";
 
 const pid = z.object({ projectId: z.string().uuid() });
 async function owns(ctx: any, projectId: string) {
@@ -23,7 +24,7 @@ export const getCollab = createServerFn({ method: "GET" })
       db.from("chat_messages").select("id,suggestions").eq("project_id", data.projectId).eq("role", "assistant").order("created_at", { ascending: false }).limit(1).maybeSingle(),
     ]);
     return {
-      questions: (q ?? []).map((r: any) => ({ id: r.id as string, header: r.header as string, question: r.question as string, multi: !!r.multi, options: ((r.options ?? []) as any[]).map((o) => ({ label: String(o.label), description: o.description ? String(o.description) : "", in_use: !!o.in_use })) })),
+      questions: (q ?? []).map((r: any) => ({ id: r.id as string, header: r.header as string, question: r.question as string, multi: !!r.multi, kind: (isPublishRequest(r.options) ? "publish" : "question") as "publish" | "question", options: ((r.options ?? []) as any[]).map((o) => ({ label: String(o.label), description: o.description ? String(o.description) : "", in_use: !!o.in_use })) })),
       inbox: (inbox ?? []).map((r: any) => ({ id: r.id as string, content: r.content as string, mode: r.mode as "now" | "queued" })),
       tasks: (tasks ?? []).map((r: any) => ({ id: r.id as string, title: r.title as string, status: r.status as string, reason: (r.reason ?? "") as string })),
       // Only the newest reply's chips are shown; older ones disappear.

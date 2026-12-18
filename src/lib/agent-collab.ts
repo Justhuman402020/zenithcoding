@@ -15,6 +15,18 @@ export function validateQuestion(q: QInput): string | null {
   return null;
 }
 
+/** Only Build and Image build agents may ask to publish; Plan and chat helpers never can. */
+export type AgentMode = "build" | "image" | "plan" | "chat";
+export const canRequestPublish = (mode: AgentMode) => mode === "build" || mode === "image";
+/** Saved on the card row so only request_publish (never ask_question) can create a publish card. */
+export const PUBLISH_ACTION = "publish";
+export const publishRequestOptions = (reason: string) => [{ label: "Publish now", description: reason.trim().slice(0, 300), action: PUBLISH_ACTION }];
+export const isPublishRequest = (options: unknown) =>
+  Array.isArray(options) && options.length === 1 && (options[0] as { action?: unknown } | null)?.action === PUBLISH_ACTION;
+/** ask_question keeps only its own fields, so a model cannot forge a publish card. */
+export const plainOptions = (options: QOption[] | undefined) =>
+  (options ?? []).map((o) => ({ label: o.label, ...(o.description ? { description: o.description } : {}), ...(o.in_use ? { in_use: true } : {}) }));
+
 /** The message the agent receives when the owner answers a card. */
 export function answerMessage(header: string, question: string, answer: string) {
   return `<question_answer header="${header.replace(/"/g, "'")}">\n<question>${question}</question>\n<answer>${answer}</answer>\n</question_answer>`;

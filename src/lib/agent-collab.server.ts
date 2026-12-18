@@ -1,10 +1,10 @@
 // Agent tools for question cards, the project task list and next-step chips, plus the live inbox.
 import { tool } from "ai";
 import { z } from "zod";
-import { validateQuestion, dueNow, nextQueued, type InboxRow } from "./agent-collab";
+import { validateQuestion, dueNow, nextQueued, canRequestPublish, isPublishRequest, plainOptions, publishRequestOptions, type AgentMode, type InboxRow } from "./agent-collab";
 import { pickNextSteps, type Suggestion } from "./next-steps";
 
-type Opts = { projectId: string; userId: string; jobId?: string | null; checks: string[]; holder: { suggestions: Suggestion[] | null } };
+type Opts = { projectId: string; userId: string; jobId?: string | null; checks: string[]; holder: { suggestions: Suggestion[] | null }; mode?: AgentMode };
 
 async function db() { return (await import("@/integrations/supabase/client.server")).supabaseAdmin as any; }
 
@@ -22,10 +22,24 @@ export function createCollabTools(o: Opts) {
       execute: async (q) => {
         const bad = validateQuestion(q);
         if (bad) return { ok: false, error: `Question rejected: ${bad}. Fix it and ask again.` };
-        const { error } = await (await db()).from("agent_questions").insert({ user_id: o.userId, project_id: o.projectId, job_id: o.jobId ?? null, header: q.header.trim(), question: q.question.trim(), options: q.options ?? [], multi: !!q.multi_select });
+        const { error } = await (await db()).from("agent_questions").insert({ user_id: o.userId, project_id: o.projectId, job_id: o.jobId ?? null, header: q.header.trim(), question: q.question.trim(), options: plainOptions(q.options), multi: !!q.multi_select });
         if (error) return { ok: false, error: "Could not show the question." };
         const using = q.options?.find((x) => x.in_use)?.label;
         return { ok: true, shown: true, note: using ? `Card shown. Keep building with "${using}" until the owner answers.` : "Card shown. Keep building what doesn't depend on the answer; hold what does." };
+      },
+    }),
+    request_publish: tool({
+      description:
+        "Ask the owner to publish this project. Shows a Publish card in the chat; the site goes live ONLY when the owner taps Publish now — you cannot publish yourself, and approving a build is not approval to publish. Call it only when the owner asked you to publish (or to publish when done), after your edits are finished and check_build passed. Returns at once: say the card is waiting, never that the site is live.",
+      inputSchema: z.object({ reason: z.string().min(3).max(300).describe("One plain sentence: what will go live") }),
+      execute: async ({ reason }) => {
+        if (!canRequestPublish(o.mode ?? "plan")) return { ok: false, error: "Publishing can only be requested from Build or Image build." };
+        const d = await db();
+        const { data: open } = await d.from("agent_questions").select("id,options").eq("project_id", o.projectId).eq("status", "open");
+        if ((open ?? []).some((r: any) => isPublishRequest(r.options))) return { ok: true, shown: true, note: "A Publish card is already waiting for the owner. Don't ask again." };
+        const { error } = await d.from("agent_questions").insert({ user_id: o.userId, project_id: o.projectId, job_id: o.jobId ?? null, header: "Publish", question: "Publish this project now?", options: publishRequestOptions(reason), multi: false });
+        if (error) return { ok: false, error: "Could not show the Publish card." };
+        return { ok: true, shown: true, note: "Publish card shown. Nothing is live until the owner taps Publish now. Finish your reply and tell them the card is waiting." };
       },
     }),
     update_tasks: tool({

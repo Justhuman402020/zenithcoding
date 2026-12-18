@@ -1,12 +1,12 @@
 import { useState } from "react";
 import { useServerFn } from "@tanstack/react-start";
 import { useQueryClient } from "@tanstack/react-query";
-import { HelpCircle, Loader2, Pencil, Send, X, Zap } from "lucide-react";
+import { Globe, HelpCircle, Loader2, Pencil, Send, X, Zap } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { answerQuestion, updateInbox } from "@/lib/agent-collab.functions";
 
-export type Q = { id: string; header: string; question: string; multi: boolean; options: { label: string; description: string; in_use: boolean }[] };
+export type Q = { id: string; header: string; question: string; multi: boolean; kind?: "publish" | "question"; options: { label: string; description: string; in_use: boolean }[] };
 
 /** One agent question: tap an answer (or several), or type your own, then Send. */
 export function QuestionCard({ projectId, q, onAnswer }: { projectId: string; q: Q; onAnswer: (message: string) => void }) {
@@ -41,6 +41,34 @@ export function QuestionCard({ projectId, q, onAnswer }: { projectId: string; q:
           await qc.invalidateQueries({ queryKey: ["agent-collab", projectId] });
         } finally { setBusy(false); }
       }}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-3.5 w-3.5" />} Send</Button>
+    </div>
+  );
+}
+
+/** The agent asked to publish: nothing goes live until the owner taps Publish now. */
+export function PublishRequestCard({ projectId, q, address, onPublish }: { projectId: string; q: Q; address: string; onPublish: () => void }) {
+  const qc = useQueryClient();
+  const answer = useServerFn(answerQuestion);
+  const [busy, setBusy] = useState<"yes" | "no" | null>(null);
+  const settle = async (choice: "yes" | "no") => {
+    setBusy(choice);
+    try {
+      const r = await answer({ data: { projectId, id: q.id, answer: choice === "yes" ? "Approved: publish now" : "Not now" } });
+      if (r.ok && choice === "yes") onPublish();
+      await qc.invalidateQueries({ queryKey: ["agent-collab", projectId] });
+    } finally { setBusy(null); }
+  };
+  const reason = q.options[0]?.description;
+  return (
+    <div className="rounded-lg border border-primary/40 bg-card/70 p-3 space-y-2 text-sm" data-testid="publish-request-card">
+      <div className="flex items-center gap-2 text-xs text-muted-foreground"><Globe className="h-3.5 w-3.5 shrink-0" /><span className="truncate">Your agent asks to publish</span></div>
+      <p className="font-medium">Publish this project now?</p>
+      {reason ? <p className="text-xs text-muted-foreground break-words">{reason}</p> : null}
+      {address ? <p className="text-xs text-muted-foreground break-all">It will be public at {address}</p> : null}
+      <div className="grid grid-cols-2 gap-2">
+        <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void settle("no")}>{busy === "no" ? <Loader2 className="h-4 w-4 animate-spin" /> : null} Not now</Button>
+        <Button size="sm" className="gap-1.5" disabled={!!busy} onClick={() => void settle("yes")}>{busy === "yes" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Globe className="h-3.5 w-3.5" />} Publish now</Button>
+      </div>
     </div>
   );
 }

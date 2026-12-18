@@ -35,3 +35,4 @@
 - Chat hand-over drafts: one chat_drafts row per owner+project; draftAction (draft-handover.ts) fills only an empty box, never echoes to the sending device, and any send clears it.
 - Grok/xAI, Perplexity Orchestrator and Kimi builds share direct-build*.ts: a free authenticated GET /models test, encrypted build_* settings, every returned model, OpenAI-compatible tools, agent rosters and saved job snapshots; never ping with inference or fall back to another engine.
 - Saved build-key reveal is an explicit POST through owner-only revealSavedBuildKey for OpenRouter, OpenAI, Claude, Grok/xAI, Perplexity and Kimi, with Cache-Control: no-store; model-list queries and agents never receive reveal access, and hiding clears the browser state.
+- Agent publishing: request_publish (agent-collab.server.ts) only writes an owner approval card; the browser's existing Publish flow runs after the tap, so server agents never set projects.published and Plan/chat tool lists omit it.

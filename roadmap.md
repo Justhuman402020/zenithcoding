@@ -120,3 +120,5 @@
 - [x] Prepare the owner-requested publication of the history fix; basic security scan found no issues. Deployment completion must be checked separately after scheduling.
 - [x] Restore the direct Preview button and visible Chat, Preview, Code, Assets, History and Brain icons on phones and short screens while preserving the tall chat. Signed-in checks passed at 320, 390, 690 and 1280 pixels, including every view switch; 14 history/scroll tests and build OK. No paid calls or publishing performed.
 - [x] Restore direct attachment, camera, commands, templates, Plan, Build and Image build icons inside the project message box; model/provider settings remain under the gear and narrow screens swipe the icon row. Signed-in checks passed at 320, 390, 690 and 1280 pixels with the composer still 118px; all 14 history/scroll tests passed. No paid calls or publishing performed.
+
+- [x] Agent publishing: Build and Image build agents can ask to publish through an owner-approved Publish card; Plan and chat helpers cannot.
