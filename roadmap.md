@@ -124,3 +124,7 @@
 - [x] Agent publishing: Build and Image build agents can ask to publish through an owner-approved Publish card; Plan and chat helpers cannot.
 
 - [x] Site AI chat: Brain keys can power a project's site chat (settings choice and agent tool), Wizard writes a ready connector file so plain sites work, the Setting up status follows real replies, and the Project settings screen opens again. Live AI replies were not test-called.
+
+- [x] Repair Wizard Gateway's NVIDIA-only chat using Nvidia 1 from Brain and Nemotron Lightning; preserve the live Worker, sparkle icon and history; save four regression tests in the project.
+- [ ] Verify the repaired Gateway chat with one owner-approved NVIDIA reply and free browser checks.
+- [ ] Publish the owner-approved Wizard platform update and Gateway site; verify publication.
