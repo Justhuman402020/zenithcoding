@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { assertAdminRole } from "./admin-auth.server";
+import { resolveBrainBase } from "./brain-base";
 
 export const getAdminBrain = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
@@ -64,18 +65,7 @@ export const deleteCredential = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
-function resolveBase(kind: string, baseUrl?: string | null, accountId?: string | null, label?: string) {
-  if (baseUrl) return baseUrl;
-  if (accountId) return `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/v1`;
-  const l = (label ?? "").toLowerCase();
-  if (/google|gemini|studio/.test(l)) return "https://generativelanguage.googleapis.com/v1beta/openai";
-  if (/groq/.test(l)) return "https://api.groq.com/openai/v1";
-  if (/cerebras/.test(l)) return "https://api.cerebras.ai/v1";
-  if (/openrouter/.test(l)) return "https://openrouter.ai/api/v1";
-  if (/mistral/.test(l)) return "https://api.mistral.ai/v1";
-  if (/deepinfra/.test(l)) return "https://api.deepinfra.com/v1/openai";
-  return null;
-}
+const resolveBase = resolveBrainBase;
 
 /** Test & Scan Models: hits the provider's /models endpoint. Optionally imports it as a model provider. */
 export const scanCredentialModels = createServerFn({ method: "POST" })

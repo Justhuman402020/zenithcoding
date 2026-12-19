@@ -28,6 +28,14 @@ export const Route = createFileRoute("/api/public/sites/ai/chat")({
         if (!s) return jsonResponse({ error: "Unknown site AI token" }, 401);
 
         const stream = body.data.stream !== false;
+        if (!s.cloudflare_enabled) return jsonResponse({ error: "AI is off for this site." }, 403);
+        if (s.source === "brain") {
+          const { runBrainSiteChat } = await import("@/lib/project-ai.server");
+          const b = await runBrainSiteChat({ projectId: s.project_id, credentialId: s.brain_credential_id, model: s.model, status: s.status, usageDay: s.usage_day, dayRequests: s.day_requests ?? 0, messages, stream });
+          if (!b.ok) return jsonResponse({ error: b.error }, b.status);
+          if ("reply" in b) return jsonResponse({ reply: b.reply });
+          return new Response(b.body, { headers: { "content-type": "text/event-stream", "cache-control": "no-cache", "access-control-allow-origin": "*", "x-request-id": b.requestId, "access-control-expose-headers": "x-request-id" } });
+        }
         const r = await runSiteChat({ projectId: s.project_id, userId: s.user_id, messages, stream, model: s.model,requestKey:body.data.request_id??request.headers.get("idempotency-key")?.slice(0,100) });
         if (!r.ok) return jsonResponse({ error: r.error }, r.status);
         if ("reply" in r) return jsonResponse({ reply: r.reply });

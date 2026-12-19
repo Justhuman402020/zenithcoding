@@ -1569,6 +1569,7 @@ export type Database = {
       }
       project_ai_settings: {
         Row: {
+          brain_credential_id: string | null
           cloudflare_enabled: boolean
           day_requests: number
           last_checked_at: string | null
@@ -1576,6 +1577,7 @@ export type Database = {
           last_reply: string | null
           model: string | null
           project_id: string
+          source: string
           status: string
           token_hash: string | null
           updated_at: string
@@ -1584,6 +1586,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          brain_credential_id?: string | null
           cloudflare_enabled?: boolean
           day_requests?: number
           last_checked_at?: string | null
@@ -1591,6 +1594,7 @@ export type Database = {
           last_reply?: string | null
           model?: string | null
           project_id: string
+          source?: string
           status?: string
           token_hash?: string | null
           updated_at?: string
@@ -1598,6 +1602,7 @@ export type Database = {
           user_id: string
         }
         Update: {
+          brain_credential_id?: string | null
           cloudflare_enabled?: boolean
           day_requests?: number
           last_checked_at?: string | null
@@ -1605,6 +1610,7 @@ export type Database = {
           last_reply?: string | null
           model?: string | null
           project_id?: string
+          source?: string
           status?: string
           token_hash?: string | null
           updated_at?: string

@@ -41,7 +41,7 @@ import { Route as AuthenticatedChatsChatIdRouteImport } from './routes/_authenti
 import { Route as AuthenticatedPProjectIdRouteImport } from './routes/_authenticated/p.$projectId'
 import { Route as ApiPublicChatRouteImport } from './routes/api/public/chat'
 import { Route as ApiPublicPushStreamRouteImport } from './routes/api/public/push-stream'
-import { Route as AuthenticatedPProjectIdSettingsRouteImport } from './routes/_authenticated/p.$projectId.settings'
+import { Route as AuthenticatedPProjectIdSettingsRouteImport } from './routes/_authenticated/p.$projectId_.settings'
 import { Route as AuthenticatedWorkProjectIdRunIdRouteImport } from './routes/_authenticated/work.$projectId.$runId'
 import { Route as ApiPublicAssetIdRouteImport } from './routes/api/public/asset.$id'
 import { Route as ApiPublicGithubCallbackRouteImport } from './routes/api/public/github.callback'
@@ -228,9 +228,9 @@ const ApiPublicPushStreamRoute = ApiPublicPushStreamRouteImport.update({
 } as any)
 const AuthenticatedPProjectIdSettingsRoute =
   AuthenticatedPProjectIdSettingsRouteImport.update({
-    id: '/settings',
-    path: '/settings',
-    getParentRoute: () => AuthenticatedPProjectIdRoute,
+    id: '/p/$projectId_/settings',
+    path: '/p/$projectId/settings',
+    getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
 const AuthenticatedWorkProjectIdRunIdRoute =
   AuthenticatedWorkProjectIdRunIdRouteImport.update({
@@ -334,7 +334,7 @@ export interface FileRoutesByFullPath {
   '/admin/settings': typeof AuthenticatedAdminSettingsRoute
   '/admin/users': typeof AuthenticatedAdminUsersRoute
   '/chats/$chatId': typeof AuthenticatedChatsChatIdRoute
-  '/p/$projectId': typeof AuthenticatedPProjectIdRouteWithChildren
+  '/p/$projectId': typeof AuthenticatedPProjectIdRoute
   '/api/public/chat': typeof ApiPublicChatRoute
   '/api/public/push-stream': typeof ApiPublicPushStreamRoute
   '/admin/': typeof AuthenticatedAdminIndexRoute
@@ -382,7 +382,7 @@ export interface FileRoutesByTo {
   '/admin/settings': typeof AuthenticatedAdminSettingsRoute
   '/admin/users': typeof AuthenticatedAdminUsersRoute
   '/chats/$chatId': typeof AuthenticatedChatsChatIdRoute
-  '/p/$projectId': typeof AuthenticatedPProjectIdRouteWithChildren
+  '/p/$projectId': typeof AuthenticatedPProjectIdRoute
   '/api/public/chat': typeof ApiPublicChatRoute
   '/api/public/push-stream': typeof ApiPublicPushStreamRoute
   '/admin': typeof AuthenticatedAdminIndexRoute
@@ -432,12 +432,12 @@ export interface FileRoutesById {
   '/_authenticated/admin/settings': typeof AuthenticatedAdminSettingsRoute
   '/_authenticated/admin/users': typeof AuthenticatedAdminUsersRoute
   '/_authenticated/chats/$chatId': typeof AuthenticatedChatsChatIdRoute
-  '/_authenticated/p/$projectId': typeof AuthenticatedPProjectIdRouteWithChildren
+  '/_authenticated/p/$projectId': typeof AuthenticatedPProjectIdRoute
   '/api/public/chat': typeof ApiPublicChatRoute
   '/api/public/push-stream': typeof ApiPublicPushStreamRoute
   '/_authenticated/admin/': typeof AuthenticatedAdminIndexRoute
   '/_authenticated/chats/': typeof AuthenticatedChatsIndexRoute
-  '/_authenticated/p/$projectId/settings': typeof AuthenticatedPProjectIdSettingsRoute
+  '/_authenticated/p/$projectId_/settings': typeof AuthenticatedPProjectIdSettingsRoute
   '/_authenticated/work/$projectId/$runId': typeof AuthenticatedWorkProjectIdRunIdRoute
   '/api/public/asset/$id': typeof ApiPublicAssetIdRoute
   '/api/public/github/callback': typeof ApiPublicGithubCallbackRoute
@@ -584,7 +584,7 @@ export interface FileRouteTypes {
     | '/api/public/push-stream'
     | '/_authenticated/admin/'
     | '/_authenticated/chats/'
-    | '/_authenticated/p/$projectId/settings'
+    | '/_authenticated/p/$projectId_/settings'
     | '/_authenticated/work/$projectId/$runId'
     | '/api/public/asset/$id'
     | '/api/public/github/callback'
@@ -859,12 +859,12 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicPushStreamRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/_authenticated/p/$projectId/settings': {
-      id: '/_authenticated/p/$projectId/settings'
-      path: '/settings'
+    '/_authenticated/p/$projectId_/settings': {
+      id: '/_authenticated/p/$projectId_/settings'
+      path: '/p/$projectId/settings'
       fullPath: '/p/$projectId/settings'
       preLoaderRoute: typeof AuthenticatedPProjectIdSettingsRouteImport
-      parentRoute: typeof AuthenticatedPProjectIdRoute
+      parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/work/$projectId/$runId': {
       id: '/_authenticated/work/$projectId/$runId'
@@ -967,20 +967,6 @@ declare module '@tanstack/react-router' {
   }
 }
 
-interface AuthenticatedPProjectIdRouteChildren {
-  AuthenticatedPProjectIdSettingsRoute: typeof AuthenticatedPProjectIdSettingsRoute
-}
-
-const AuthenticatedPProjectIdRouteChildren: AuthenticatedPProjectIdRouteChildren =
-  {
-    AuthenticatedPProjectIdSettingsRoute: AuthenticatedPProjectIdSettingsRoute,
-  }
-
-const AuthenticatedPProjectIdRouteWithChildren =
-  AuthenticatedPProjectIdRoute._addFileChildren(
-    AuthenticatedPProjectIdRouteChildren,
-  )
-
 interface AuthenticatedRouteRouteChildren {
   AuthenticatedScrolltideRoute: typeof AuthenticatedScrolltideRoute
   AuthenticatedIndexRoute: typeof AuthenticatedIndexRoute
@@ -995,9 +981,10 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedAdminSettingsRoute: typeof AuthenticatedAdminSettingsRoute
   AuthenticatedAdminUsersRoute: typeof AuthenticatedAdminUsersRoute
   AuthenticatedChatsChatIdRoute: typeof AuthenticatedChatsChatIdRoute
-  AuthenticatedPProjectIdRoute: typeof AuthenticatedPProjectIdRouteWithChildren
+  AuthenticatedPProjectIdRoute: typeof AuthenticatedPProjectIdRoute
   AuthenticatedAdminIndexRoute: typeof AuthenticatedAdminIndexRoute
   AuthenticatedChatsIndexRoute: typeof AuthenticatedChatsIndexRoute
+  AuthenticatedPProjectIdSettingsRoute: typeof AuthenticatedPProjectIdSettingsRoute
   AuthenticatedWorkProjectIdRunIdRoute: typeof AuthenticatedWorkProjectIdRunIdRoute
 }
 
@@ -1016,9 +1003,10 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedAdminSettingsRoute: AuthenticatedAdminSettingsRoute,
   AuthenticatedAdminUsersRoute: AuthenticatedAdminUsersRoute,
   AuthenticatedChatsChatIdRoute: AuthenticatedChatsChatIdRoute,
-  AuthenticatedPProjectIdRoute: AuthenticatedPProjectIdRouteWithChildren,
+  AuthenticatedPProjectIdRoute: AuthenticatedPProjectIdRoute,
   AuthenticatedAdminIndexRoute: AuthenticatedAdminIndexRoute,
   AuthenticatedChatsIndexRoute: AuthenticatedChatsIndexRoute,
+  AuthenticatedPProjectIdSettingsRoute: AuthenticatedPProjectIdSettingsRoute,
   AuthenticatedWorkProjectIdRunIdRoute: AuthenticatedWorkProjectIdRunIdRoute,
 }
 

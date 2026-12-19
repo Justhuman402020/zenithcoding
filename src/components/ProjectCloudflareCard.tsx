@@ -11,8 +11,8 @@ export function ProjectCloudflareCard({ projectId }: { projectId: string }) {
   const row = q.data?.find((r) => r.id === projectId);
   return (
     <div className="space-y-2">
-      <h2 className="font-semibold">Use Cloudflare for this project</h2>
-      <p className="text-sm text-muted-foreground">Runs this site's AI chat on your Cloudflare credit.</p>
+      <h2 className="font-semibold">AI chat for this project's site</h2>
+      <p className="text-sm text-muted-foreground">Powers the site's own AI chat with your Cloudflare pool or a key saved in Brain. Keys stay private; the site only gets a connector.</p>
       {row ? <ProjectCloudflareSwitch row={row} onChange={() => q.refetch()} /> : null}
       <BuildApprovalHost />
     </div>

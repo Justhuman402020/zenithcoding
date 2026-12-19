@@ -7,12 +7,12 @@ import { toast } from "sonner";
 import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
 import { requestApproval } from "@/components/BuildApprovalDialog";
-import { listProjectAiModels, setProjectAiModel, setProjectCloudflare, testProjectCloudflare } from "@/lib/project-ai.functions";
+import { listBrainAiKeys, listBrainKeyModels, listProjectAiModels, setProjectAiModel, setProjectBrainAi, setProjectCloudflare, setProjectCloudflareSource, testProjectCloudflare } from "@/lib/project-ai.functions";
 
 const LABEL: Record<string, string> = { off: "Off", setting_up: "Setting up", on: "On", needs_fix: "Needs fix" };
 const TONE: Record<string, string> = { off: "text-muted-foreground", setting_up: "text-primary", on: "text-emerald-500", needs_fix: "text-destructive" };
 
-export type ProjectAiRow = { id: string; name: string; cloudflare_enabled: boolean; status: string; last_error: string | null; last_reply: string | null; model: string | null };
+export type ProjectAiRow = { id: string; name: string; cloudflare_enabled: boolean; status: string; last_error: string | null; last_reply: string | null; model: string | null; source?: string | null; brain_credential_id?: string | null };
 
 export function ProjectCloudflareSwitch({ row, onChange }: { row: ProjectAiRow; onChange: () => void }) {
   const navigate = useNavigate();
@@ -20,8 +20,52 @@ export function ProjectCloudflareSwitch({ row, onChange }: { row: ProjectAiRow; 
   const testFn = useServerFn(testProjectCloudflare);
   const modelsFn = useServerFn(listProjectAiModels);
   const saveModel = useServerFn(setProjectAiModel);
-  const modelsQ = useQuery({ queryKey: ["project-ai-models"], queryFn: () => modelsFn(), enabled: row.cloudflare_enabled, staleTime: 5 * 60_000 });
-  const [busy, setBusy] = useState<"" | "switch" | "test" | "model">("");
+  const brainKeysFn = useServerFn(listBrainAiKeys);
+  const brainModelsFn = useServerFn(listBrainKeyModels);
+  const useBrainFn = useServerFn(setProjectBrainAi);
+  const useCloudflareFn = useServerFn(setProjectCloudflareSource);
+  const onBrain = row.source === "brain";
+  const [busy, setBusy] = useState<"" | "switch" | "test" | "model" | "source">("");
+  const [pickBrain, setPickBrain] = useState(onBrain);
+  const [brainKey, setBrainKey] = useState(row.brain_credential_id ?? "");
+  const [brainModel, setBrainModel] = useState(onBrain ? (row.model ?? "") : "");
+  const modelsQ = useQuery({ queryKey: ["project-ai-models"], queryFn: () => modelsFn(), enabled: row.cloudflare_enabled && !onBrain, staleTime: 5 * 60_000 });
+  const brainKeysQ = useQuery({ queryKey: ["brain-ai-keys"], queryFn: () => brainKeysFn(), enabled: pickBrain, staleTime: 5 * 60_000 });
+  const brainModelsQ = useQuery({ queryKey: ["brain-ai-models", brainKey], queryFn: () => brainModelsFn({ data: { id: brainKey } }), enabled: pickBrain && !!brainKey, staleTime: 5 * 60_000 });
+
+  const rewire = async (prompt: string | null, title: string) => {
+    if (!prompt) return;
+    const ok = await requestApproval("cloudflare", title);
+    if (ok) navigate({ to: "/p/$projectId", params: { projectId: row.id }, search: { prompt } });
+    else toast("The connection is ready. Approve the chat change any time by tapping the switch off and on.");
+  };
+
+  const useBrain = async () => {
+    if (!brainKey || !brainModel) { toast.error("Pick a Brain key and a model first."); return; }
+    setBusy("source");
+    try {
+      const r = await useBrainFn({ data: { projectId: row.id, credentialId: brainKey, model: brainModel, origin: window.location.origin } });
+      if (!r.ok) { toast.error(r.error); return; }
+      onChange();
+      await rewire(r.prompt, "Connect this project's AI chat to your Brain key");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not use this Brain key");
+    } finally { setBusy(""); }
+  };
+
+  const useCloudflare = async () => {
+    setPickBrain(false);
+    if (!onBrain) return;
+    setBusy("source");
+    try {
+      const r = await useCloudflareFn({ data: { projectId: row.id, origin: window.location.origin } });
+      if (!r.ok) { toast.error(r.error); setPickBrain(true); return; }
+      onChange();
+      await rewire(r.prompt, "Switch this project's AI chat to Cloudflare");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not switch to Cloudflare");
+    } finally { setBusy(""); }
+  };
 
   const toggle = async (on: boolean) => {
     setBusy("switch");
@@ -29,11 +73,8 @@ export function ProjectCloudflareSwitch({ row, onChange }: { row: ProjectAiRow; 
       const r = await setFn({ data: { projectId: row.id, enabled: on, origin: window.location.origin } });
       if (!r.ok) { toast.error(r.error); return; }
       onChange();
-      if (on && r.prompt) {
-        const ok = await requestApproval("cloudflare", "Switch this project's AI chat to Cloudflare");
-        if (ok) navigate({ to: "/p/$projectId", params: { projectId: row.id }, search: { prompt: r.prompt } });
-        else toast("Cloudflare is ready for this project. Approve the switch any time by tapping it off and on.");
-      } else if (!on) toast("Cloudflare stopped for this project.");
+      if (on && r.prompt) await rewire(r.prompt, onBrain ? "Connect this project's AI chat to your Brain key" : "Switch this project's AI chat to Cloudflare");
+      else if (!on) toast("AI chat stopped for this project.");
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Could not change the switch");
     } finally { setBusy(""); }
@@ -56,7 +97,7 @@ export function ProjectCloudflareSwitch({ row, onChange }: { row: ProjectAiRow; 
     setBusy("test");
     try {
       const r = await testFn({ data: { projectId: row.id } });
-      r.ok ? toast.success(`Cloudflare replied: ${r.reply}`) : toast.error(r.error);
+      r.ok ? toast.success(`${onBrain ? "Your Brain key" : "Cloudflare"} replied: ${r.reply}`) : toast.error(r.error);
       onChange();
     } finally { setBusy(""); }
   };
@@ -70,11 +111,37 @@ export function ProjectCloudflareSwitch({ row, onChange }: { row: ProjectAiRow; 
           <div className={`text-xs ${TONE[row.status] ?? ""}`}>{LABEL[row.status] ?? row.status}</div>
         </div>
         {busy === "switch" ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-        <Switch aria-label={`Use Cloudflare for ${row.name}`} checked={row.cloudflare_enabled} disabled={!!busy} onCheckedChange={toggle} />
+        <Switch aria-label={`AI chat for ${row.name}`} checked={row.cloudflare_enabled} disabled={!!busy} onCheckedChange={toggle} />
+      </div>
+      <div className="space-y-2">
+        <div role="group" aria-label={`AI source for ${row.name}`} className="grid grid-cols-2 gap-1 rounded-lg border border-border p-1 text-xs">
+          <button type="button" aria-pressed={!pickBrain} disabled={!!busy} onClick={useCloudflare} className={`h-8 rounded-md ${!pickBrain ? "bg-primary text-primary-foreground" : "text-muted-foreground"}`}>Cloudflare pool</button>
+          <button type="button" aria-pressed={pickBrain} disabled={!!busy} onClick={() => setPickBrain(true)} className={`h-8 rounded-md ${pickBrain ? "bg-primary text-primary-foreground" : "text-muted-foreground"}`}>Brain key</button>
+        </div>
+        {pickBrain ? (
+          <div className="space-y-2">
+            <select aria-label={`Brain key for ${row.name}`} className="h-8 w-full min-w-0 rounded-md border border-border bg-background px-2 text-xs" value={brainKey} disabled={!!busy || !brainKeysQ.data} onChange={(e) => { setBrainKey(e.target.value); setBrainModel(""); }}>
+              <option value="">{brainKeysQ.isLoading ? "Loading your Brain keys…" : "Choose a Brain key"}</option>
+              {(brainKeysQ.data ?? []).map((k) => <option key={k.id} value={k.id}>{k.label}</option>)}
+            </select>
+            {brainKey ? (
+              <select aria-label={`Brain key model for ${row.name}`} className="h-8 w-full min-w-0 rounded-md border border-border bg-background px-2 text-xs" value={brainModel} disabled={!!busy || !brainModelsQ.data} onChange={(e) => setBrainModel(e.target.value)}>
+                <option value="">{brainModelsQ.isLoading ? "Loading this key's models…" : `Choose a model (${brainModelsQ.data?.models.length ?? 0})`}</option>
+                {brainModel && !(brainModelsQ.data?.models ?? []).includes(brainModel) ? <option value={brainModel}>{brainModel}</option> : null}
+                {(brainModelsQ.data?.models ?? []).map((m) => <option key={m} value={m}>{m}</option>)}
+              </select>
+            ) : null}
+            {brainModelsQ.data?.error ? <p className="text-xs text-destructive">{brainModelsQ.data.error}</p> : null}
+            {brainKeysQ.error ? <p className="text-xs text-destructive">{(brainKeysQ.error as Error).message}</p> : null}
+            <Button size="sm" disabled={!!busy || !brainKey || !brainModel} onClick={useBrain} className="h-8">
+              {busy === "source" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null} {onBrain && row.cloudflare_enabled ? "Save this key and model" : "Power the chat with this key"}
+            </Button>
+          </div>
+        ) : null}
       </div>
       {row.cloudflare_enabled ? (
         <div className="space-y-2">
-          <div className="flex items-center gap-2">
+          {onBrain ? null : <div className="flex items-center gap-2">
             <span className="shrink-0 text-xs text-muted-foreground">AI model</span>
             <select
               aria-label={`AI model for ${row.name}`}
@@ -91,7 +158,7 @@ export function ProjectCloudflareSwitch({ row, onChange }: { row: ProjectAiRow; 
               ))}
             </select>
             {busy === "model" ? <Loader2 className="h-4 w-4 shrink-0 animate-spin" /> : null}
-          </div>
+          </div>}
           <div className="flex items-center gap-2">
             <Button size="sm" variant="outline" disabled={!!busy} onClick={test} className="h-8">
               {busy === "test" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null} Send test message

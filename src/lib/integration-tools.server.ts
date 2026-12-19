@@ -117,6 +117,39 @@ export function createIntegrationTools(opts: { projectId: string; userId: string
         } catch (e) { return { ok: false, error: e instanceof Error ? e.message : "Could not connect" }; }
       },
     }),
+    power_site_chat: tool({
+      description:
+        "Give this site's own AI chat a working, safe backend. Use this (never attach_credential, a Worker or a provider call in site code) whenever the site's chat must answer: site code runs in the visitor's browser and can never hold a private key, and Workers in the project are not deployed by Code Haven. source 'brain' = a key saved in the admin Brain (credential_label from list_saved_credentials plus model; leave model out to get that key's model list). source 'cloudflare' = the owner's Cloudflare pool, only when the owner already switched it on for this project. It writes the ready connector file and returns exactly how to call it.",
+      inputSchema: z.object({ source: z.enum(["brain", "cloudflare"]), credential_label: z.string().min(1).max(200).optional(), model: z.string().min(1).max(200).optional() }),
+      execute: async ({ source, credential_label, model }) => {
+        const ai = await import("./project-ai.server");
+        const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+        if (source === "cloudflare") {
+          const { data: s } = await supabaseAdmin.from("project_ai_settings").select("cloudflare_enabled,source").eq("project_id", opts.projectId).maybeSingle();
+          if (!s?.cloudflare_enabled || s.source !== "cloudflare") return { ok: false, error: "Cloudflare is not switched on for this project. Only the owner can turn on 'Use Cloudflare' in the project's settings; tell them so and stop. Never enable it yourself." };
+          const r = await ai.enableSiteAi({ projectId: opts.projectId, userId: opts.userId, source: "cloudflare" });
+          log("tool.power_site_chat", { ok: true, source });
+          return { ok: true, file: r.path, instructions: r.prompt };
+        }
+        if (!credential_label) return { ok: false, error: "Give credential_label: the Brain key's label from list_saved_credentials." };
+        const { readVaultSecret } = await import("./admin-vault.server");
+        const cred = await readVaultSecret(credential_label);
+        if (!cred) return { ok: false, error: `No Brain key named "${credential_label}". Call list_saved_credentials for the exact label.` };
+        const endpoint = await ai.loadBrainEndpoint(cred.id);
+        if (!endpoint) return { ok: false, error: `"${cred.label}" has no address (Base URL), so it cannot answer chat. Tell the owner to add its Base URL in Admin → Brain.` };
+        const { listModelIds } = await import("./custom-providers.server");
+        const list = await listModelIds(endpoint.base, endpoint.key);
+        if (!list.ok) return { ok: false, error: `Could not read this key's model list: ${list.error ?? "provider error"}. The key may be wrong or expired.` };
+        if (!model) return { ok: false, needs: "model", models: list.models.slice(0, 400), note: "Call again with one model id copied exactly from this list." };
+        if (!list.models.includes(model)) {
+          const word = model.toLowerCase().split(/[\/:-]/).pop() ?? "";
+          return { ok: false, error: `"${model}" is not on this key.`, closest: list.models.filter((m) => word && m.toLowerCase().includes(word)).slice(0, 40) };
+        }
+        const r = await ai.enableSiteAi({ projectId: opts.projectId, userId: opts.userId, source: "brain", credentialId: cred.id, model });
+        log("tool.power_site_chat", { ok: true, source, model });
+        return { ok: true, poweredBy: cred.label, model, file: r.path, instructions: r.prompt };
+      },
+    }),
     attach_credential: tool({
       description:
         "Copy a credential from the admin vault into this project's secrets under a given env name (e.g. VITE_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, GROQ_API_KEY). part chooses key, url or id.",

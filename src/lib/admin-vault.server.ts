@@ -80,5 +80,6 @@ export async function vaultPromptSection(): Promise<string> {
       .map((v) => `- "${v.label}" (${v.kind}${v.base_url ? `, url ${v.base_url}` : ""}${v.account_id ? ", has ID" : ""})${v.notes ? ` — note: ${v.notes}` : ""}`)
       .join("\n")}`;
   }
+  out += `\n\n## AI chat inside the site\nWhen the site itself must answer chat messages, call power_site_chat (Build only). It connects the chat to a saved Brain key or the owner's Cloudflare pool through Code Haven and writes the ready connector file; then load that file and call window.CodeHavenAI.chat(messages, { onText }). Never call an AI provider, a Worker or a gateway address from site code, never copy an AI key into the project for the browser, and never report the chat as working until a real reply appeared in your browser.`;
   return out;
 }

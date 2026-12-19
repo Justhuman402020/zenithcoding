@@ -122,3 +122,5 @@
 - [x] Restore direct attachment, camera, commands, templates, Plan, Build and Image build icons inside the project message box; model/provider settings remain under the gear and narrow screens swipe the icon row. Signed-in checks passed at 320, 390, 690 and 1280 pixels with the composer still 118px; all 14 history/scroll tests passed. No paid calls or publishing performed.
 
 - [x] Agent publishing: Build and Image build agents can ask to publish through an owner-approved Publish card; Plan and chat helpers cannot.
+
+- [x] Site AI chat: Brain keys can power a project's site chat (settings choice and agent tool), Wizard writes a ready connector file so plain sites work, the Setting up status follows real replies, and the Project settings screen opens again. Live AI replies were not test-called.
