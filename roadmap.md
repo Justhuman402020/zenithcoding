@@ -126,5 +126,5 @@
 - [x] Site AI chat: Brain keys can power a project's site chat (settings choice and agent tool), Wizard writes a ready connector file so plain sites work, the Setting up status follows real replies, and the Project settings screen opens again. Live AI replies were not test-called.
 
 - [x] Repair Wizard Gateway's NVIDIA-only chat using Nvidia 1 from Brain and Nemotron Lightning; preserve the live Worker, sparkle icon and history; save four regression tests in the project.
-- [ ] Verify the repaired Gateway chat with one owner-approved NVIDIA reply and free browser checks.
-- [ ] Publish the owner-approved Wizard platform update and Gateway site; verify publication.
+- [x] Verify one owner-approved real NVIDIA reply (HTTP 200, connection On); four project tests and 27 platform tests pass. Saved chat display checked with cached real reply on phone/desktop; actual Gateway dashboard login not exercised.
+- [x] Publish the owner-approved Wizard platform update and Gateway site; live Gateway HTTP 200 contains the repair, published AI endpoint rejects unauthenticated requests with 401.
