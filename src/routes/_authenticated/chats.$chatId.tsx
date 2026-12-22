@@ -18,6 +18,7 @@ import { AttachedProjectPreview } from "@/components/AttachedProjectPreview";
 import { attachedPreviewProject } from "@/lib/project-preview";
 import { runClock, type RunClock } from "@/lib/run-clock";
 import { replyTimeMs } from "@/lib/chat-timing";
+import { notifyChatCompletion, openChatNotification } from "@/lib/notification-links";
 import { editQueued, loadQueue, mustQueue, nextToSend, removeQueued, saveQueue, type QueuedMessage } from "@/lib/chat-queue";
 import { durationLabel } from "@/lib/work-log";
 import { NeuronsBar } from "@/components/CloudflarePoolPanel";
@@ -106,16 +107,15 @@ function ChatPage() {
         if (r && "clock" in r && r.clock) setRunStats((stats) => ({ ...stats, [e.id]: { clock: r.clock, stepCount: r.stepCount, fileCount: r.fileCount } }));
         if (r && r.status !== "running") {
           const msg = r.status === "done" ? "Finished ✅" : "Stopped — see why below";
-          if (r.status === "done") toast.success(msg); else toast.error(msg);
-          try {
-            if (typeof Notification !== "undefined" && Notification.permission === "granted") new Notification("Code Haven", { body: msg });
-          } catch { /* notifications not available */ }
+          const alertOptions = { action: { label: "Open chat", onClick: () => openChatNotification(chatId) } };
+          if (r.status === "done") toast.success(msg, alertOptions); else toast.error(msg, alertOptions);
+          notifyChatCompletion(chatId, msg);
           void reload();
         }
       }
     }, 3000);
     return () => clearInterval(t);
-  }, [running.map((e) => e.id).join(","), check, reload]);
+  }, [running.map((e) => e.id).join(","), check, reload, chatId]);
 
   async function sendNow(item: QueuedMessage) {
     const msg = chatMessageText(item.text, item.images, item.attachments.length);
