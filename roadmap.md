@@ -129,4 +129,4 @@
 - [x] Verify one owner-approved real NVIDIA reply (HTTP 200, connection On); four project tests and 27 platform tests pass. Saved chat display checked with cached real reply on phone/desktop; actual Gateway dashboard login not exercised.
 - [x] Publish the owner-approved Wizard platform update and Gateway site; live Gateway HTTP 200 contains the repair, published AI endpoint rejects unauthenticated requests with 401.
 
-- [ ] Add provider-name search with a search icon and retain visible Admin Brain model imports; verify without live AI inference.
+- [x] Add provider/model-name search with a search icon, clear/no-results states and reload persistence; retain full new Admin Brain imported catalogs and show saved providers even when discovery is unavailable. Twenty tests and signed-in phone/desktop checks passed; Brain scan/import/navigation exercised with mocked responses, no real AI/provider calls. Existing imports need a new scan/import to retain their fallback catalog.
