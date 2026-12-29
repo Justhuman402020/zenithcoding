@@ -1,4 +1,5 @@
-import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -33,6 +34,7 @@ type Kind = "key" | "key_id" | "url_key";
 type Vault = { id: string; label: string; kind: string; base_url: string | null; account_id: string | null; notes: string | null };
 
 function AdminBrainPage() {
+  const queryClient = useQueryClient();
   const navigate = useNavigate();
   const load = useServerFn(getAdminBrain);
   const save = useServerFn(saveAdminBrain);
@@ -66,7 +68,10 @@ function AdminBrainPage() {
     try {
       const r = await scan({ data: { id, importProvider } });
       setScanResult((s) => ({ ...s, [id]: { count: r.modelCount, models: r.models, error: r.error } }));
-      if (r.imported) toast.success(`Imported — ${r.modelCount} models now available to the agent`);
+      if (r.imported) {
+        await queryClient.invalidateQueries({ queryKey: ["admin", "model-board"] });
+        toast.success(`Imported — ${r.modelCount} models now available in AI models`);
+      }
       else if (r.ok) toast.success(`Key works — ${r.modelCount} models found`);
       else toast.error(r.error ?? "Key did not work");
     } catch (e) {
@@ -180,6 +185,7 @@ function AdminBrainPage() {
                       <div className="space-y-2">
                         <p className="text-xs text-muted-foreground">{res.count} models available: {res.models.slice(0, 8).join(", ")}{res.count > 8 ? "…" : ""}</p>
                         <Button size="sm" disabled={busy === v.id} onClick={() => void doScan(v.id, true)}>Import & enable these models</Button>
+                        <Button asChild size="sm" variant="outline"><Link to="/admin/models" search={{ q: v.label }}>View in AI models</Link></Button>
                       </div>
                     )
                   ) : null}

@@ -2,6 +2,8 @@
 // Keys are encrypted at rest and only ever decrypted on the server.
 
 import type { ProviderOption } from "./ai-providers";
+import { guessModelMeta } from "./ai-providers";
+import { importedModelIds } from "./model-board-search";
 
 export type CustomProviderRow = {
   id: string;
@@ -33,7 +35,7 @@ export async function loadCustomProviders(): Promise<Array<ProviderOption & { ap
     const { decryptSecret } = await import("./secrets-crypto.server");
     const { data } = await supabaseAdmin
       .from("custom_ai_providers")
-      .select("id, label, base_url, key_encrypted, created_at")
+      .select("id, label, base_url, key_encrypted, created_at, imported_models")
       .order("created_at", { ascending: true });
     const out: Array<ProviderOption & { apiKey: string; savedAt: string | null }> = [];
     for (const row of data ?? []) {
@@ -49,7 +51,7 @@ export async function loadCustomProviders(): Promise<Array<ProviderOption & { ap
         envKey: `CUSTOM_${(row.id as string).toUpperCase()}`,
         baseURL: row.base_url as string,
         docs: row.base_url as string,
-        models: [],
+        models: importedModelIds(row.imported_models).map((id) => guessModelMeta(row.id as string, id)),
         apiKey: apiKey.trim(),
         savedAt: (row.created_at as string | null) ?? null,
       });

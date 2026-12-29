@@ -56,7 +56,7 @@ export async function listProviderModels(
 
   if (/^https:\/\/openrouter\.ai\/api\/v1\/?$/.test(provider.baseURL)) {
     const response = await fetch(`${provider.baseURL.replace(/\/$/, "")}/models`, { headers: { Authorization: `Bearer ${apiKey}` }, signal: AbortSignal.timeout(DISCOVERY_TIMEOUT_MS) });
-    if (!response.ok) return cached?.models ?? [];
+    if (!response.ok) return cached?.models ?? provider.models.map((model) => ({ ...model, curated: false }));
     const json = await response.json() as { data?: Array<Record<string, any>> };
     const models = catalogModels(json.data ?? []).map((m) => ({ id: m.id, label: m.label, hint: m.description, vision: m.vision, tools: m.supportedParameters.includes("tools"), curated: false, routerDetails: m }));
     cache.set(providerId, { at: Date.now(), models });

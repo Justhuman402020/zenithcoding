@@ -23,6 +23,8 @@ import { CloudflarePoolToggle } from "@/components/CloudflarePoolToggle";
 import { BuildEngineSettings } from "@/components/BuildEngineSettings";
 import { ChooseForChatButton } from "@/components/ChooseForChatButton";
 import { sortRowsAZ } from "@/lib/chosen-models";
+import { matchesModelSearch } from "@/lib/model-board-search";
+import { Link } from "@tanstack/react-router";
 import { Input } from "@/components/ui/input";
 import {
   ArrowLeft,
@@ -34,11 +36,15 @@ import {
   KeyRound,
   PlusCircle,
   Trash2,
+  Search,
+  X,
+  Brain,
 } from "lucide-react";
 
 
 
 export const Route = createFileRoute("/_authenticated/admin/models")({
+  validateSearch: (search: Record<string, unknown>): { q?: string } => ({ q: typeof search["q"] === "string" ? search["q"] : "" }),
   head: () => ({
     meta: [
       { title: "AI models — Code Haven Admin" },
@@ -80,7 +86,11 @@ const ACCESS_TAG: Record<string, { text: string; cls: string }> = {
 
 function AdminModelsPage() {
   const navigate = useNavigate();
-  const [query, setQuery] = useState("");
+  const { q = "" } = Route.useSearch();
+  const query = q;
+  const searchNavigate = Route.useNavigate();
+  const searchInput = useRef<HTMLInputElement>(null);
+  const setQuery = (value: string) => void searchNavigate({ search: (prev) => ({ ...prev, q: value || undefined }), replace: true, resetScroll: false });
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const CF_BASE = (id: string) => `https://api.cloudflare.com/client/v4/accounts/${id}/ai/v1`;
   const PROVIDER_PRESETS: Array<{ label: string; baseUrl: string; tokenLabel?: string }> = [
@@ -248,10 +258,13 @@ function AdminModelsPage() {
 
   const groups = new Map<string, NonNullable<typeof data>["rows"]>();
   for (const row of data?.rows ?? []) {
-    if (query && !`${row.label} ${row.model}`.toLowerCase().includes(query.toLowerCase())) continue;
+    if (!matchesModelSearch(query, row.providerLabel, row.provider, row.label, row.model)) continue;
     const list = groups.get(row.provider) ?? [];
     list.push(row);
     groups.set(row.provider, list);
+  }
+  for (const provider of data?.providers ?? []) {
+    if (!groups.has(provider.provider) && matchesModelSearch(query, provider.providerLabel, provider.provider)) groups.set(provider.provider, []);
   }
   for (const [id, list] of groups) groups.set(id, sortRowsAZ(list));
   const summaries = new Map((data?.providers ?? []).map((p) => [p.provider, p]));
@@ -431,11 +444,18 @@ function AdminModelsPage() {
         </div>
       </div>
 
-      <Input
-        value={query}
-        onChange={(e) => setQuery(e.target.value)}
-        placeholder="Search every model on your keys…"
-      />
+      <div className="sticky top-0 z-10 rounded-xl border bg-background p-3 space-y-2">
+        <div className="flex items-center gap-2">
+          <Button type="button" variant="ghost" size="icon" aria-label="Search providers and models" onClick={() => searchInput.current?.focus()} className="shrink-0"><Search className="h-4 w-4" /></Button>
+          <Input ref={searchInput} aria-label="Search providers and models" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search provider or model name…" className="min-w-0" />
+          {query && <Button type="button" variant="ghost" size="icon" aria-label="Clear provider search" onClick={() => setQuery("")} className="shrink-0"><X className="h-4 w-4" /></Button>}
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+          <span>{groups.size} providers · {[...groups.values()].reduce((count, rows) => count + rows.length, 0)} models</span>
+          <Button asChild size="sm" variant="outline"><Link to="/admin/brain"><Brain className="mr-1 h-3.5 w-3.5" />Import from Admin Brain</Link></Button>
+        </div>
+        <p className="text-xs text-muted-foreground">Models imported with “Import &amp; enable these models” in Admin Brain appear here. Build keys stay separate.</p>
+      </div>
 
 
 
@@ -452,7 +472,7 @@ function AdminModelsPage() {
               <div className="px-4 py-2.5 bg-muted/40 text-sm font-semibold">All keys summary</div>
               <div className="divide-y max-h-96 overflow-y-auto">
                 {data.summaries
-                  .filter((s) => !query || s.model.toLowerCase().includes(query.toLowerCase()))
+                  .filter((s) => matchesModelSearch(query, s.model, ...s.keys.map((k) => k.keyLabel)))
                   .map((s) => (
                     <div key={s.model} className="px-4 py-2">
                       <button
@@ -505,10 +525,10 @@ function AdminModelsPage() {
                 <div className="flex items-center gap-2 shrink-0">
                   <span
                     className={`inline-flex items-center gap-1 text-xs ${
-                      rows[0]?.keyConfigured ? "text-emerald-500" : "text-destructive"
+                      summary?.keyConfigured ? "text-emerald-500" : "text-destructive"
                     }`}
                   >
-                    <KeyRound className="h-3 w-3" /> {rows[0]?.keyConfigured ? "API key saved" : "No API key"}
+                    <KeyRound className="h-3 w-3" /> {summary?.keyConfigured ? "API key saved" : "No API key"}
                   </span>
                   {summary?.custom ? (
                     <Button
@@ -524,6 +544,7 @@ function AdminModelsPage() {
                 </div>
               </div>
               <div className="divide-y">
+                {!rows.length && <p className="p-4 text-sm text-muted-foreground">{summary?.keyConfigured ? "This provider is saved, but its model list is unavailable. Try Refresh, or scan and import it again in Admin Brain." : "Connect a key to load this provider’s models."}</p>}
                 {visible.map((row) => (
 
                   <div key={`${row.provider}:${row.model}`} className="p-4 flex flex-col gap-3 sm:flex-row sm:items-center">
@@ -598,6 +619,7 @@ function AdminModelsPage() {
             </div>
             );
           })}
+          {!groups.size && <p role="status" className="rounded-xl border p-4 text-sm text-muted-foreground">No providers or models match “{query}”. Try a saved provider name or clear the search.</p>}
         </div>
 
       )}

@@ -128,3 +128,5 @@
 - [x] Repair Wizard Gateway's NVIDIA-only chat using Nvidia 1 from Brain and Nemotron Lightning; preserve the live Worker, sparkle icon and history; save four regression tests in the project.
 - [x] Verify one owner-approved real NVIDIA reply (HTTP 200, connection On); four project tests and 27 platform tests pass. Saved chat display checked with cached real reply on phone/desktop; actual Gateway dashboard login not exercised.
 - [x] Publish the owner-approved Wizard platform update and Gateway site; live Gateway HTTP 200 contains the repair, published AI endpoint rejects unauthenticated requests with 401.
+
+- [ ] Add provider-name search with a search icon and retain visible Admin Brain model imports; verify without live AI inference.

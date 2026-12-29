@@ -91,6 +91,7 @@ export const scanCredentialModels = createServerFn({ method: "POST" })
         id: `${slugifyProviderId(row.label)}-${crypto.randomUUID().slice(0, 8)}`,
         label: row.label,
         base_url: baseUrl,
+        imported_models: r.models,
         key_encrypted: await encryptSecret(key),
         created_by: context.userId,
         updated_at: new Date().toISOString(),

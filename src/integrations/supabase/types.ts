@@ -1135,6 +1135,7 @@ export type Database = {
           created_at: string
           created_by: string | null
           id: string
+          imported_models: NonNullable<Json>
           key_encrypted: string
           label: string
           meta_license_agreed_at: string | null
@@ -1147,6 +1148,7 @@ export type Database = {
           created_at?: string
           created_by?: string | null
           id: string
+          imported_models?: NonNullable<Json>
           key_encrypted: string
           label: string
           meta_license_agreed_at?: string | null
@@ -1158,6 +1160,7 @@ export type Database = {
           created_at?: string
           created_by?: string | null
           id?: string
+          imported_models?: NonNullable<Json>
           key_encrypted?: string
           label?: string
           meta_license_agreed_at?: string | null
