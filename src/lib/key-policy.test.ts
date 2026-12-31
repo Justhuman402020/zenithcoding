@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { deletionAsked, functionBundle, functionEnvNames, isSyncableKey, keyHostAllowed, redactKeys, replaceKeySql, replacementAsked } from "./key-policy";
+import { deletionAsked, functionBundle, functionEnvNames, isSyncableKey, keyHostAllowed, redactKeys, replaceKeySql, replacementAsked, wrongKeyFor } from "./key-policy";
 import { completionGate, actionDoneInStep } from "./completion-gate";
 import { cardKind, plainOptions, secretRequestOptions } from "./agent-collab";
 import { detectPastedApiKey, pastedKeyIsCertain } from "./chat-followups";
@@ -93,4 +93,18 @@ it("saves clearly named pasted keys at once and waits on ambiguous ones", () => 
   expect(detectPastedApiKey(`sk-proj-${"a".repeat(12)}-${"b".repeat(12)}`)?.key).toBe("OPENAI_API_KEY");
   expect(pastedKeyIsCertain(`sk-or-v1-${"a".repeat(30)}`)).toBe(true);
   expect(pastedKeyIsCertain(`sk-${"a".repeat(30)}`)).toBe(false);
+});
+
+describe("a real key under the wrong company's name", () => {
+  const claude = "sk-ant-" + "a".repeat(40), router = "sk-or-v1-" + "b".repeat(40);
+  it("says which company a real key belongs to instead of calling it invalid", () => {
+    expect(wrongKeyFor("OPENROUTER_API_KEY", claude)).toMatchObject({ belongsTo: "Claude", saveAs: "ANTHROPIC_API_KEY" });
+    expect(wrongKeyFor("ANTHROPIC_API_KEY", router)?.saveAs).toBe("OPENROUTER_API_KEY");
+  });
+  it("never blocks a right key, a shared start or an unknown name", () => {
+    expect(wrongKeyFor("OPENROUTER_API_KEY", router)).toBeNull();
+    expect(wrongKeyFor("DEEPSEEK_API_KEY", "sk-" + "c".repeat(32))).toBeNull();
+    expect(wrongKeyFor("OPENROUTER_API_KEY", "sk-" + "c".repeat(32))).toBeNull();
+    expect(wrongKeyFor("MY_KEY", claude)).toBeNull();
+  });
 });

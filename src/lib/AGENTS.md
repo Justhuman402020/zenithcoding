@@ -43,3 +43,5 @@
 - Test an OpenRouter key against /api/v1/key, never /models, which answers any key.
 - replace_key tests the new key before writing and swaps exactly one target (function secret, Vault, or one table row); a rejected key never overwrites a working one.
 - Attached images: MAX_ATTACHED_IMAGES (image-delivery.ts) is the one limit; sets are read in groups with numbered notes, because one summary of many images drops details.
+- Live agent activity: work-activity.server.ts wraps every tool (step.start/step.done) and saves the agent's words (agent.note) in chat_traces; WorkActivity.tsx reads them for running, finished and failed runs. Never answer a build request with filler text; it is unsaved and outlives the real reply.
+- wrongKeyFor (key-policy.ts) refuses a key saved under another company's name, because that company rejects it and a real key then looks invalid; only unique key starts are judged.

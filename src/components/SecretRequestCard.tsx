@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { KeyRound, Loader2, CheckCircle2, ExternalLink, AlertTriangle } from "lucide-react";
+import { wrongKeyFor, type WrongKey } from "@/lib/key-policy";
 import { upsertProjectSecret, testProjectSecret } from "@/lib/project-secrets.functions";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
@@ -29,7 +30,9 @@ type TestState = { status: "idle" | "testing" | "ok" | "failed"; message?: strin
  * Rendered inline in chat whenever the AI calls `request_secret`. It gives the
  * user the one thing they were missing: a safe place to paste the API key.
  */
-export function SecretRequestCard({ projectId, secretKey, reason, whereToGet, initialValue, autoSave, startOpen, onSaved }: Props) {
+export function SecretRequestCard({ projectId, secretKey: askedKey, reason, whereToGet, initialValue, autoSave, startOpen, onSaved }: Props) {
+  const [secretKey, setSecretKey] = useState(askedKey);
+  const [wrong, setWrong] = useState<WrongKey | null>(null);
   const [value, setValue] = useState(initialValue ?? "");
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -61,14 +64,18 @@ export function SecretRequestCard({ projectId, secretKey, reason, whereToGet, in
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoSave, initialValue]);
 
-  async function save(given = value) {
+  async function save(given = value, name = secretKey) {
     if (!given.trim() || saving) return;
+    const mismatch = wrongKeyFor(name, given);
+    setWrong(mismatch);
+    if (mismatch) return;
+    setSecretKey(name);
     setSaving(true);
     try {
       const result = await upsertProjectSecret({
         data: {
           projectId,
-          key: secretKey,
+          key: name,
           value: given.trim(),
           expose_to_client: false,
           description: reason ?? undefined,
@@ -84,13 +91,13 @@ export function SecretRequestCard({ projectId, secretKey, reason, whereToGet, in
           : null,
       );
       await queryClient.invalidateQueries({ queryKey: ["project-secrets", projectId] });
-      onSaved?.(secretKey);
-      toast.success(`${secretKey} saved securely`);
+      onSaved?.(name);
+      toast.success(`${name} saved securely`);
       // Read it back from storage and hit the provider so the result is known
       // before the user continues.
       setTest({ status: "testing" });
       try {
-        const result: any = await testProjectSecret({ data: { projectId, key: secretKey } });
+        const result: any = await testProjectSecret({ data: { projectId, key: name } });
         if (result?.ok) {
           setTest({
             status: "ok",
@@ -189,10 +196,10 @@ export function SecretRequestCard({ projectId, secretKey, reason, whereToGet, in
           type="password"
           autoComplete="off"
           value={value}
-          onChange={(e) => setValue(e.target.value)}
+          onChange={(e) => { setValue(e.target.value); setWrong(null); }}
           onPaste={(e) => {
             const text = e.clipboardData.getData("text").trim();
-            if (!text || value) return;
+            if (!text || (value && !wrong)) return;
             e.preventDefault();
             setValue(text);
             void save(text);
@@ -211,6 +218,12 @@ export function SecretRequestCard({ projectId, secretKey, reason, whereToGet, in
           Save
         </Button>
       </div>
+      {wrong && (
+        <div role="alert" className="space-y-2 text-sm text-destructive">
+          <p>{wrong.message} Nothing was saved.</p>
+          <Button type="button" size="sm" variant="outline" disabled={saving} onClick={() => void save(value, wrong.saveAs)}>Save it as my {wrong.belongsTo} key</Button>
+        </div>
+      )}
       <p className="text-[11px] text-muted-foreground/70">
         Paste it and it saves by itself: encrypted here and in this project's Supabase. It is never shown in chat, to the agent or in your code.
       </p>

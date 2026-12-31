@@ -112,3 +112,24 @@ function httpsHost(url: string) {
     return !h.includes(".") || h.includes(":") || /^[\d.]+$/.test(h) || /\.(local|internal|localhost)$/.test(h) ? null : h;
   } catch { return null; }
 }
+
+/** Companies whose keys start in a way no other company uses. A bare "sk-" is shared, so it is never guessed. */
+const KEY_OWNERS: Array<{ shape: RegExp; label: string; key: string; names: RegExp }> = [
+  { shape: /^sk-or-/, label: "OpenRouter", key: "OPENROUTER_API_KEY", names: /OPEN_?ROUTER/ },
+  { shape: /^sk-ant-/, label: "Claude", key: "ANTHROPIC_API_KEY", names: /ANTHROPIC|CLAUDE/ },
+  { shape: /^sk-proj-/, label: "ChatGPT (OpenAI)", key: "OPENAI_API_KEY", names: /OPEN_?AI|CHATGPT/ },
+  { shape: /^gsk_/, label: "Groq", key: "GROQ_API_KEY", names: /GROQ/ },
+  { shape: /^xai-/, label: "Grok (xAI)", key: "XAI_API_KEY", names: /XAI|GROK/ },
+  { shape: /^nvapi-/, label: "NVIDIA", key: "NVIDIA_API_KEY", names: /NVIDIA/ },
+  { shape: /^pplx-/, label: "Perplexity", key: "PERPLEXITY_API_KEY", names: /PERPLEXITY/ },
+];
+
+export type WrongKey = { belongsTo: string; saveAs: string; message: string };
+
+/** A real key saved under another company's name is refused by that company, which looks like a bad key. */
+export function wrongKeyFor(name: string, value: string): WrongKey | null {
+  const owner = KEY_OWNERS.find((o) => o.shape.test(value.trim()));
+  const named = KEY_OWNERS.find((o) => o.names.test(name.toUpperCase()));
+  if (!owner || !named || owner === named) return null;
+  return { belongsTo: owner.label, saveAs: owner.key, message: `This is a ${owner.label} key, not ${/^[AEIO]/.test(named.label) ? "an" : "a"} ${named.label} key. ${named.label} would refuse it.` };
+}

@@ -51,6 +51,9 @@ export const upsertProjectSecret = createServerFn({ method: "POST" })
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { encryptSecret, decryptSecret } = await import("./secrets-crypto.server");
     const cleanValue = data.value.trim();
+    const { wrongKeyFor } = await import("./key-policy");
+    const wrong = wrongKeyFor(data.key, cleanValue);
+    if (wrong) throw new Error(`${wrong.message} Nothing was saved. Save it as ${wrong.saveAs} instead.`);
     const value_encrypted = await encryptSecret(cleanValue);
     const { error } = await supabaseAdmin
       .from("project_secrets")

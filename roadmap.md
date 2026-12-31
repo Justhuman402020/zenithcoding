@@ -134,7 +134,13 @@
 - [x] Repair build-start recovery failures: private attachment references and idempotent save retries; 20 regression tests and build OK. Real 4.7 MB recovery reduced to 10 KB with four readable private images; owner browser preflight saves recovery and arms the timer, then stops before inference. Test jobs/assets removed. No paid model call or full build attempted; not published.
 
 - [x] Build/Image agents: delete keys when the owner asks, copy keys without seeing them, put Supabase functions live, and send pasted keys straight into the project's Supabase.
-- [ ] Okooo real reply: chat function repaired and live, but OpenRouter rejects the saved key. Waits on the owner pasting a real OpenRouter key (tap the model name in the chat).
+- [x] Okooo real reply: confirmed with the saved Claude key used directly at Claude.
 - [x] Attach 50 images at once: all 50 leave the phone, are stored privately and described one by one (5 reader calls). Live paid reading not run.
 - [x] Okooo app: tapping the model name in the chat header lists every model of the agent's provider; saving one powers the chat at once.
 - [x] Build/Image agents: replace any key in the project's Supabase (function secret, Vault or a table) with another key when the owner asks, tested first.
+
+- [x] Agent chat: remove the "turn your screen off" line and show every step live
+- [x] Recent project (Okooo) rejects a real API key: find the cause, fix the app, and stop the coding agent repeating it (a Claude key was sent to OpenRouter; one real reply confirmed)
+- [x] Okooo app: API key + Base URL boxes, models show as soon as the key is pasted
+- [x] Publish Wizard requested after the above
+- [ ] Study OpenBot, compare with the owner's Okooo/Wizard app, and plan every missing feature, colour and behaviour. After approval: send the plan to the project's build agent through Wizard.

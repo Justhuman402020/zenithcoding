@@ -326,6 +326,8 @@ export function createProjectFileTools(store: ProjectFileStore, trace?: TraceLog
 
 export type SecretStore = {
   listKeys: () => Promise<string[]>;
+  /** Saved keys that belong to another company than their name says, in plain words. */
+  wrongKeys?: () => Promise<string[]>;
 };
 
 /** Reads which API keys the project already has saved (names only, never values). */
@@ -334,6 +336,14 @@ export function createSupabaseSecretStore(supabase: SupabaseLike, projectId: str
     async listKeys() {
       const { data } = await supabase.from("project_secrets").select("key").eq("project_id", projectId);
       return (data ?? []).map((row: { key: string }) => row.key);
+    },
+    async wrongKeys() {
+      const { readProjectSecrets } = await import("./supabase-keys.server");
+      const { wrongKeyFor } = await import("./key-policy");
+      return (await readProjectSecrets(projectId)).flatMap((r) => {
+        const wrong = wrongKeyFor(r.key, r.value);
+        return wrong ? [`${r.key}: ${wrong.message} Use it as ${wrong.saveAs} at ${wrong.belongsTo}.`] : [];
+      });
     },
   };
 }
@@ -352,7 +362,8 @@ export function createSecretTools(store: SecretStore, trace?: TraceLogger, showC
       execute: async () => {
         const keys = await store.listKeys();
         trace?.log("tool.list_secrets", { detail: { count: keys.length } });
-        return { keys };
+        const wrong = (await store.wrongKeys?.().catch(() => [])) ?? [];
+        return { keys, ...(wrong.length ? { wrong_company: wrong } : {}) };
       },
     }),
     request_secret: tool({

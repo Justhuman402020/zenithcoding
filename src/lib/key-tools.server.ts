@@ -1,7 +1,7 @@
 // Agent tools that copy, delete, test and use saved keys by name. The model never receives a value.
 import { tool } from "ai";
 import { z } from "zod";
-import { deletionAsked, isSyncableKey, keyHostAllowed, redactKeys, replaceKeySql, replacementAsked } from "./key-policy";
+import { deletionAsked, isSyncableKey, keyHostAllowed, redactKeys, replaceKeySql, replacementAsked, wrongKeyFor } from "./key-policy";
 import { deleteSupabaseKeys, deployFunction, projectSecret, readProjectSecrets, secretValues, syncKeysToSupabase } from "./supabase-keys.server";
 
 type Opts = {
@@ -47,6 +47,8 @@ export function createKeyTools(opts: Opts) {
         if (!NAME.test(target)) return done({ ok: false, error: "Give as: a plain name like OPENROUTER_API_KEY." });
         const value = from === "brain" ? (await vaultKey(name))?.key : (await readProjectSecrets(projectId, [name]))[0]?.value;
         if (!value) return done({ ok: false, error: `No saved key named "${name}".` });
+        const wrong = wrongKeyFor(target, value);
+        if (wrong) return done({ ok: false, error: `Nothing was copied. ${wrong.message} Use the name ${wrong.saveAs} and send it to ${wrong.belongsTo}.` });
         if (to === "vault") {
           const tag = `$k${crypto.randomUUID().replace(/-/g, "")}$`;
           const literal = `${tag}${value}${tag}`;
@@ -81,6 +83,8 @@ export function createKeyTools(opts: Opts) {
         const brain = new_from === "brain" ? await vaultKey(new_name) : null;
         const value = (new_from === "brain" ? brain?.key : (await readProjectSecrets(projectId, [new_name]))[0]?.value)?.trim();
         if (!value) return done({ ok: false, error: `No saved key named "${new_name}".` });
+        const wrong = wrongKeyFor(replaces, value);
+        if (wrong) return done({ ok: false, error: `Nothing was replaced. ${wrong.message}` });
         const { providerBaseUrlForKey } = await import("./chat-followups");
         const base = brain ? (await (await import("./project-ai.server")).loadBrainEndpoint(brain.id))?.base : providerBaseUrlForKey(new_name) ?? providerBaseUrlForKey(replaces);
         if (base) {

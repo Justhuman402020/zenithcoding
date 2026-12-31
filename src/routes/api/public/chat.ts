@@ -1054,6 +1054,8 @@ export const Route = createFileRoute("/api/public/chat")({
           let gateRetries = 0;
           let buildCheckRounds = 0;
           let incompleteReason: string | null = null;
+          // Added under the agent's own answer; it must never take that answer's place.
+          let buildNote = "";
           let baton = emptyBaton();
           const replyLog: string[] = [];
           const keyNo = (id: string) => poolPositions.get(id) ?? "?";
@@ -1412,7 +1414,7 @@ export const Route = createFileRoute("/api/public/chat")({
                         }
                         replyTexts.push(`Not done: the build still fails after 3 repair rounds.\n${report}`);
                       } else {
-                        replyTexts.push(typeNote ? `${report}\n${typeNote}` : report);
+                        buildNote = `\n\n${typeNote ? `${report}\n${typeNote}` : report}`;
                       }
                     }
                   }
@@ -1585,7 +1587,7 @@ export const Route = createFileRoute("/api/public/chat")({
               }
             }
             const finalText =
-              ((replyTexts[replyTexts.length - 1] ?? "").trim() || (truncated ? "" : `Finished: ${counts}.`)) +
+              ((replyTexts[replyTexts.length - 1] ?? "").trim() || (truncated ? "" : `Finished: ${counts}.`)) + buildNote +
               (truncated ? "\n\n[[FORGE_CONTINUE]]" : "") + visualSummary;
             if (jobId) {
               await supabaseAdmin.from("chat_jobs").update({
