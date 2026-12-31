@@ -1399,7 +1399,7 @@ export const Route = createFileRoute("/api/public/chat")({
                     incompleteReason = null;
                   }
                   // A restarted run no longer knows what it changed before, so it is always checked.
-                  if (gate.ok && (changedList.length || isResume)) {
+                  if (gate.ok && (needsFileChange || changedList.length || isResume)) {
                     const rows = await readAllProjectFiles<{ path: string; content: string }>(supabaseAdmin, projectId);
                     const { checkProjectBuild, formatBuildIssues, isBundledProject } = await import("@/lib/build-check");
                     const { canTypecheck } = await import("@/lib/typecheck-policy");
@@ -1415,6 +1415,7 @@ export const Route = createFileRoute("/api/public/chat")({
                           const t = await typecheck(rows);
                           if (t.result && !t.result.ok) bc = t.result;
                           typeNote = t.note;
+                          if (!t.ran && canTypecheck(rows)) incompleteReason = t.note;
                           return { ok: t.ran && bc.ok, report: bc.ok ? t.note : formatBuildIssues(bc).replace("Build check", "Typecheck") };
                         } } }, trace, (now) => setNow(now));
                         await shown.typecheck.execute();

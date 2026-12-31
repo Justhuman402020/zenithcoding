@@ -144,10 +144,10 @@
 - [x] Okooo app: API key + Base URL boxes, models show as soon as the key is pasted
 - [x] Publish Wizard requested after the above
 - [ ] OpenBot plan approved (all nine parts; .lovable/plan/make-okooo-work-and-look-like-openbot-2026-12-31.md, also OPENBOT_PLAN.md in the project). Send one part at a time to the build agent with the owner's selected OpenRouter model, check it at 344px and 1280px in light and dark, then send the next. Stop for a key, payment, choice, or two failures on the same thing.
-  - [ ] Part 1 look and Home: first run (af406fd2) used its whole reply limit thinking and changed nothing; send once more after the shorter-thinking fix is live, then stop if it fails again
+  - [ ] Part 1 look and Home: first run (af406fd2) changed nothing; retry bed58bd9 changed the two stylesheets and passed its automatic typecheck, then ran out of room; continuation d92608d1 changed nothing. Paused after two incomplete attempts; no more paid attempts without owner approval.
   - [ ] Part 2 chat · [ ] 3 conversations and agents · [ ] 4 memory and skills · [ ] 5 files · [ ] 6 tools and approvals · [ ] 7 routines · [ ] 8 teams · [ ] 9 connectors and usage
 
 - [x] Typecheck every kind of project after every build (it skipped projects without package.json), shown as its own step; install missing check tools in the sandbox
 - [x] Show the model's words while it types (project chat, side chat, work details, agents list) and keep every reply, also from unfinished runs
 - [x] ZIP import froze on ZIPs with one wrapper folder: fixed
-- [ ] Publish the above, then confirm one real build shows live typing and a real typecheck
+- [x] Confirmed real build bed58bd9 saved live words and ran the typecheck after the edits: passed in 9 seconds. Latest continuation/typing polish awaits final publication.

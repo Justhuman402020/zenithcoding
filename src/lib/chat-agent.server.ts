@@ -28,7 +28,7 @@ export function detectFileChangeIntent(text: string) {
   // not trigger the forced edit pipeline — forcing write_file when the model
   // only wants to read makes Groq reject the call and the answer never comes.
   if (QUESTION_INTENT.test(trimmed) || NO_CHANGE_INTENT.test(trimmed)) return false;
-  const hasAction = ACTION_INTENT.test(trimmed);
+  const hasAction = ACTION_INTENT.test(trimmed) || /^continue (exactly )?(where|the (build|work|task))|^finish the remaining/i.test(trimmed);
   // A question-shaped message ("can you fix this?" is still a request, but
   // "does this page load?" is not) only counts as an edit when it also carries
   // an action verb.

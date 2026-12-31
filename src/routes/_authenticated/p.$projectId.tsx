@@ -1597,7 +1597,7 @@ function ProjectEditor() {
     const text = last.parts.map((part) => (part.type === "text" ? part.text : "")).join("");
     if (!text.includes("[[FORGE_CONTINUE]]")) return;
     // Opening the page again must not ask to continue work that is already running.
-    if (!latestJob || isActiveChatJob(latestJob)) return;
+    if (!latestJob || isActiveChatJob(latestJob) || text.includes("<!-- worklog -->")) return;
     if (continuedMessagesRef.current.has(last.id)) return;
     continuedMessagesRef.current.add(last.id);
     if (autoContinueRef.current >= 3) return;
