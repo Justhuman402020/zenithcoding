@@ -1,0 +1,1 @@
+CREATE INDEX IF NOT EXISTS agent_queue_project_idx ON public.agent_queue(project_id);

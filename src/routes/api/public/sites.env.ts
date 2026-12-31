@@ -22,7 +22,11 @@ export const Route = createFileRoute("/api/public/sites/env")({
           .eq("expose_to_client", true);
         const env: Record<string, string> = {};
         for (const r of rows ?? []) {
-          try { env[r.key] = await decryptSecret(r.value_encrypted); } catch { /* skip */ }
+          try {
+            const v = await decryptSecret(r.value_encrypted);
+            const { isPrivateKey } = await import("@/lib/project-backend.server");
+            if (!isPrivateKey(v)) env[r.key] = v;
+          } catch { /* skip */ }
         }
         return jsonResponse({ env });
       },

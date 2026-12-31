@@ -41,7 +41,7 @@ export function SecretsPanel({ projectId }: { projectId: string }) {
     if (!key.trim() || !value.trim()) return;
     setSaving(true);
     try {
-      await upsert({
+      const saved = await upsert({
         data: {
           projectId,
           key: key.trim().toUpperCase(),
@@ -50,7 +50,8 @@ export function SecretsPanel({ projectId }: { projectId: string }) {
           description: description.trim() || undefined,
         },
       });
-      toast.success("Secret saved");
+      if (saved.supabase.status === "failed") toast.warning(`Saved here, but not in your Supabase. ${saved.supabase.error ?? "It did not answer."}`);
+      else toast.success(saved.supabase.status === "saved" ? "Saved here and in your Supabase" : "Secret saved");
       reset();
       qc.invalidateQueries({ queryKey: ["project-secrets", projectId] });
     } catch (e) {
@@ -63,8 +64,9 @@ export function SecretsPanel({ projectId }: { projectId: string }) {
   async function remove(id: string, k: string) {
     if (!confirm(`Delete secret ${k}? This can't be undone.`)) return;
     try {
-      await del({ data: { projectId, id } });
-      toast.success("Deleted");
+      const gone = await del({ data: { projectId, id } });
+      if (gone.supabase === "failed") toast.warning("Deleted here, but Supabase may still have its copy. Ask your agent to delete it there.");
+      else toast.success("Deleted");
       qc.invalidateQueries({ queryKey: ["project-secrets", projectId] });
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Failed");

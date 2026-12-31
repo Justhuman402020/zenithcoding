@@ -1,0 +1,1 @@
+ALTER TABLE public.projects ADD COLUMN IF NOT EXISTS key_intake text, ADD COLUMN IF NOT EXISTS key_intake_keys text[];

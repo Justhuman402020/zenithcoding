@@ -1,7 +1,7 @@
 {
-  "name": "Forge — AI Coding Workspace",
-  "short_name": "Forge",
-  "description": "Your personal AI-powered coding workspace. Build apps with a chat.",
+  "name": "Wizard",
+  "short_name": "Wizard",
+  "description": "Plan, build, preview, and publish websites with AI coding agents.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
@@ -10,16 +10,16 @@
   "theme_color": "#7c3aed",
   "icons": [
     {
-      "src": "/icon-192.png",
+      "src": "/__l5e/assets-v1/6c7c433e-e8c9-4c3a-95f3-b3fb81a054d7/wizard-icon-192.png",
       "sizes": "192x192",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
     },
     {
-      "src": "/icon-512.png",
+      "src": "/__l5e/assets-v1/40029b27-228c-40ed-8517-4d9756ae63ef/wizard-icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
     }
   ]
 }

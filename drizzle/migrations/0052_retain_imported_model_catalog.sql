@@ -1,0 +1,2 @@
+ALTER TABLE public.custom_ai_providers ADD COLUMN IF NOT EXISTS imported_models jsonb NOT NULL DEFAULT '[]'::jsonb;
+COMMENT ON COLUMN public.custom_ai_providers.imported_models IS 'Model IDs verified by an explicit Admin Brain import; fallback catalog when discovery is unavailable.';

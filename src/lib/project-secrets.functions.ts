@@ -51,6 +51,9 @@ export const upsertProjectSecret = createServerFn({ method: "POST" })
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const { encryptSecret, decryptSecret } = await import("./secrets-crypto.server");
     const cleanValue = data.value.trim();
+    const { wrongKeyFor } = await import("./key-policy");
+    const wrong = wrongKeyFor(data.key, cleanValue);
+    if (wrong) throw new Error(`${wrong.message} Nothing was saved. Save it as ${wrong.saveAs} instead.`);
     const value_encrypted = await encryptSecret(cleanValue);
     const { error } = await supabaseAdmin
       .from("project_secrets")
@@ -75,7 +78,10 @@ export const upsertProjectSecret = createServerFn({ method: "POST" })
     if (verifyError || !saved) throw new Error(verifyError?.message ?? "The API key was not saved");
     const verified = await decryptSecret(saved.value_encrypted);
     if (verified !== cleanValue) throw new Error("The API key could not be verified after saving");
-    return { ok: true, key: data.key };
+    // The project's own Supabase gets the key too, so its functions can use it. A failure there never loses the saved key.
+    const { syncKeysToSupabase } = await import("./supabase-keys.server");
+    const synced = await syncKeysToSupabase(data.projectId, [data.key]);
+    return { ok: true, key: data.key, supabase: { status: synced.status, error: synced.error ?? null } };
   });
 
 /**
@@ -128,11 +134,41 @@ export const deleteProjectSecret = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await assertOwnsProject(context.supabase, context.userId, data.projectId);
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { error } = await supabaseAdmin
+    const { data: gone, error } = await supabaseAdmin
       .from("project_secrets")
       .delete()
       .eq("id", data.id)
-      .eq("project_id", data.projectId);
+      .eq("project_id", data.projectId)
+      .select("key");
     if (error) throw new Error(error.message);
-    return { ok: true };
+    const key = gone?.[0]?.key;
+    const { deleteSupabaseKeys } = await import("./supabase-keys.server");
+    const remote = key ? await deleteSupabaseKeys(data.projectId, [key]).catch(() => ({ status: "failed" as const })) : { status: "not_there" as const };
+    return { ok: true, supabase: remote.status };
+  });
+
+/** Values safe for the browser preview: keys marked public or with a public prefix (VITE_, NEXT_PUBLIC_…). */
+export const getPreviewEnv = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((d: { projectId: string }) => z.object({ projectId: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    await assertOwnsProject(context.supabase, context.userId, data.projectId);
+    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+    const { decryptSecret } = await import("./secrets-crypto.server");
+    const { data: rows } = await supabaseAdmin
+      .from("project_secrets")
+      .select("key, value_encrypted, expose_to_client")
+      .eq("project_id", data.projectId);
+    const env: Record<string, string> = {};
+    const saved: string[] = [];
+    for (const r of rows ?? []) {
+      saved.push(r.key);
+      if (!r.expose_to_client && !/^(VITE_|NEXT_PUBLIC_|PUBLIC_|REACT_APP_|EXPO_PUBLIC_)/.test(r.key)) continue;
+      try {
+        const v = await decryptSecret(r.value_encrypted);
+        const { isPrivateKey } = await import("./project-backend.server");
+        if (!isPrivateKey(v)) env[r.key] = v;
+      } catch {}
+    }
+    return { env, saved };
   });

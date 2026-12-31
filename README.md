@@ -4,7 +4,7 @@ I want to create a website that ill be using for coding and programing exactly l
 
 This project was built with [Lovable](https://lovable.dev).
 
-**Live app**: https://zenithcoding.lovable.app
+**Live app**: https://zenithcoding2630.lovable.app
 
 ## Build with Lovable
 

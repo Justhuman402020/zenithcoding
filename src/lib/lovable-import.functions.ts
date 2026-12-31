@@ -46,6 +46,8 @@ export const importLovableProject = createServerFn({ method: "POST" })
         name: data.name,
         description: data.description || null,
         lovable_project_id: data.lovableProjectId,
+        backend_setup: "done",
+        needs_first_plan: false,
         slug: data.slug || null,
       })
       .select("id")
@@ -86,6 +88,9 @@ export const importLovableProject = createServerFn({ method: "POST" })
       path: "index.html",
       content: starter,
     });
+
+    const { seedPlatformBackend } = await import("./platform-backend.server");
+    await seedPlatformBackend(project.id, userId);
 
     return { projectId: project.id, resumed: false };
   });
