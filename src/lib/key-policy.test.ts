@@ -1,8 +1,9 @@
+import { resolveBrainBase } from "./brain-base";
 import { describe, expect, it } from "vitest";
 import { deletionAsked, functionBundle, functionEnvNames, isSyncableKey, keyHostAllowed, redactKeys, replaceKeySql, replacementAsked, wrongKeyFor } from "./key-policy";
 import { completionGate, actionDoneInStep } from "./completion-gate";
 import { cardKind, plainOptions, secretRequestOptions } from "./agent-collab";
-import { detectPastedApiKey, detectSecretIntent, pastedKeyIsCertain, providerBaseUrlForKey } from "./chat-followups";
+import { detectPastedApiKey, pastedKeyRequest, detectSecretIntent, pastedKeyIsCertain, providerBaseUrlForKey } from "./chat-followups";
 
 describe("deleting keys", () => {
   it("accepts the owner's real request, even split over messages", () => {
@@ -116,5 +117,15 @@ describe("a real key under the wrong company's name", () => {
   it("preserves the full pasted OpenRouter key instead of a partial match", () => {
     const value = `sk-or-v1-${"a".repeat(24)}-${"b".repeat(24)}`;
     expect(detectPastedApiKey(value)).toMatchObject({ key: "OPENROUTER_API_KEY", value });
+  });
+  it("never moves a key to Claude by itself when the owner said OpenRouter", () => {
+    expect(pastedKeyRequest(`my openrouter key: ${claude}`)?.key).toBe("OPENROUTER_API_KEY");
+    expect(pastedKeyRequest(claude, ["OPENROUTER_API_KEY"])?.key).toBe("OPENROUTER_API_KEY");
+    expect(pastedKeyRequest(claude)?.key).toBe("ANTHROPIC_API_KEY");
+    expect(pastedKeyRequest(`use claude with ${router}`, ["ANTHROPIC_API_KEY"])?.key).toBe("OPENROUTER_API_KEY");
+  });
+  it("treats a Brain key named OpenRouter as OpenRouter whatever model its name mentions", () => {
+    expect(resolveBrainBase("key", null, null, "OpenRouter Gemini")).toBe("https://openrouter.ai/api/v1");
+    expect(resolveBrainBase("key", null, null, "Gemini")).toContain("googleapis.com");
   });
 });

@@ -60,9 +60,9 @@ export const listBrainKeyModels = createServerFn({ method: "POST" })
     const { loadBrainEndpoint } = await import("./project-ai.server");
     const endpoint = await loadBrainEndpoint(data.id);
     if (!endpoint) return { models: [] as string[], error: "This Brain key has no address. Add its Base URL in Admin → Brain." };
-    const { listModelIds } = await import("./custom-providers.server");
+    const { testProviderKey } = await import("./custom-providers.server");
     const { sortModelsAZ } = await import("./chosen-models");
-    const r = await listModelIds(endpoint.base, endpoint.key);
+    const r = await testProviderKey(endpoint.base, endpoint.key);
     return { models: sortModelsAZ(r.models), error: r.ok ? null : (r.error ?? "Could not list this key's models") };
   });
 

@@ -23,7 +23,7 @@ import { DefaultChatTransport, type UIMessage } from "ai";
 import { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { modelKey, readStoredModelRef } from "@/lib/ai-providers";
-import { buildFollowUpSuggestions, detectSecretIntent, detectPastedApiKey, pastedKeyIsCertain, stripApiKey, type SecretIntent } from "@/lib/chat-followups";
+import { buildFollowUpSuggestions, detectSecretIntent, pastedKeyRequest, pastedKeyIsCertain, stripApiKey, type SecretIntent } from "@/lib/chat-followups";
 import { cleanChatRows, readSavedMessages, mergeSavedMessages } from "@/lib/chat-history";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -50,7 +50,7 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { toast } from "sonner";
-import { SecretRequestCard, hasWaitingSecretCard, openWaitingSecretCards } from "@/components/SecretRequestCard";
+import { SecretRequestCard, hasWaitingSecretCard, waitingSecretKeys, openWaitingSecretCards } from "@/components/SecretRequestCard";
 import { listProjectSecrets } from "@/lib/project-secrets.functions";
 import {
   ArrowLeft,
@@ -1838,7 +1838,7 @@ function ProjectEditor() {
       setInput("");
       return;
     }
-    const pasted = detectPastedApiKey(text);
+    const pasted = pastedKeyRequest(text, waitingSecretKeys());
     // Only intercept when a raw key was pasted, or the key they mention is not
     // saved yet. Otherwise "build with my saved key" must reach the agent.
     const mentioned = detectSecretIntent(text);
@@ -2927,7 +2927,7 @@ function ProjectEditor() {
                       const next = e.target.value;
                       // Opening the secure box the moment a key appears means zero
                       // extra clicks — and the key never reaches the model.
-                      const pasted = detectPastedApiKey(next);
+                      const pasted = pastedKeyRequest(next, waitingSecretKeys());
                       if (pasted) {
                         setPendingSecret(pasted);
                         setInput(stripApiKey(next, pasted.value!));

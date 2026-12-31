@@ -21,6 +21,8 @@ type Props = {
 
 /** Cards still waiting for the user to say "I have the key ready". */
 const waiting = new Set<string>();
+/** The key names those cards ask for. */
+export const waitingSecretKeys = () => [...waiting].map((id) => id.replace(/-[^-]*$/, ""));
 export const hasWaitingSecretCard = () => waiting.size > 0;
 export const openWaitingSecretCards = () => window.dispatchEvent(new Event("forge:secret-ready"));
 

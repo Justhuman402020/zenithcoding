@@ -1,3 +1,5 @@
+import { wrongKeyFor } from "./key-policy";
+
 const API_KEY_INTENT =
   /\b(?:paste|add|save|store|enter|connect|use|update|replace)\b[\s\S]{0,50}\b(?:(?:api[\s_-]*)?key|secret|token)\b|\b(?:(?:api[\s_-]*)?key|secret|token)\b[\s\S]{0,50}\b(?:paste|add|save|store|enter|connect|use|update|replace)\b/i;
 
@@ -57,6 +59,23 @@ export function detectPastedApiKey(text: string): SecretIntent | null {
     if (match) return { key, reason: reasonFor(key), value: match[0] };
   }
   return null;
+}
+
+/**
+ * The company the owner named wins over the one the key looks like: "my OpenRouter key: sk-ant-..." stays an
+ * OpenRouter request, and the key box then says the key is Claude's instead of saving it there by itself.
+ * An OpenRouter key also runs Claude, GPT and Gemini, so naming those next to it is a model, not another company.
+ */
+export function pastedKeyRequest(text: string, waitingFor: string[] = []): SecretIntent | null {
+  const pasted = detectPastedApiKey(text);
+  if (!pasted?.value) return pasted;
+  if (pasted.key === "OPENROUTER_API_KEY") return pasted;
+  const said = text.split(pasted.value).join(" ");
+  const named = PROVIDER_KEYS.filter(([pattern]) => pattern.test(said)).map(([, key]) => key);
+  const asked = named.length ? named : waitingFor;
+  if (asked.includes(pasted.key)) return pasted;
+  const other = asked.find((key) => wrongKeyFor(key, pasted.value!));
+  return other ? { key: other, reason: reasonFor(other), value: pasted.value } : pasted;
 }
 
 /** A bare "sk-" key could be OpenAI, DeepSeek or Kimi, so it waits for a tap instead of saving under a guessed name. */

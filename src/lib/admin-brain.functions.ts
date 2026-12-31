@@ -81,10 +81,10 @@ export const scanCredentialModels = createServerFn({ method: "POST" })
     if (!row) throw new Error("Credential not found");
     const base = resolveBase(row.kind, row.base_url, row.account_id, row.label);
     if (!base) return { ok: false, error: "Add a Base URL (or ID) so I know where to scan.", models: [] as string[], modelCount: 0, imported: false };
-    const { normalizeBaseUrl, listModelIds, slugifyProviderId } = await import("./custom-providers.server");
+    const { normalizeBaseUrl, testProviderKey, slugifyProviderId } = await import("./custom-providers.server");
     const baseUrl = normalizeBaseUrl(base);
     const key = await decryptSecret(row.key_encrypted);
-    const r = await listModelIds(baseUrl, key);
+    const r = await testProviderKey(baseUrl, key);
     let imported = false;
     if (r.ok && data.importProvider) {
       const { error } = await supabaseAdmin.from("custom_ai_providers").insert({

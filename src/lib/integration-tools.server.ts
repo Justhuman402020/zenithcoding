@@ -149,8 +149,8 @@ export function createIntegrationTools(opts: { projectId: string; userId: string
         if (!cred) return { ok: false, error: `No Brain key named "${credential_label}". Call list_saved_credentials for the exact label.` };
         const endpoint = await ai.loadBrainEndpoint(cred.id);
         if (!endpoint) return { ok: false, error: `"${cred.label}" has no address (Base URL), so it cannot answer chat. Tell the owner to add its Base URL in Admin → Brain.` };
-        const { listModelIds } = await import("./custom-providers.server");
-        const list = await listModelIds(endpoint.base, endpoint.key);
+        const { testProviderKey } = await import("./custom-providers.server");
+        const list = await testProviderKey(endpoint.base, endpoint.key);
         if (!list.ok) return { ok: false, error: `Could not read this key's model list: ${list.error ?? "provider error"}. The key may be wrong or expired.` };
         if (!model) return { ok: false, needs: "model", models: list.models.slice(0, 400), note: "Call again with one model id copied exactly from this list." };
         if (!list.models.includes(model)) {
