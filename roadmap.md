@@ -143,4 +143,6 @@
 - [x] Recent project (Okooo) rejects a real API key: find the cause, fix the app, and stop the coding agent repeating it (a Claude key was sent to OpenRouter; one real reply confirmed)
 - [x] Okooo app: API key + Base URL boxes, models show as soon as the key is pasted
 - [x] Publish Wizard requested after the above
-- [ ] OpenBot plan written (.lovable/plan.md), waiting on owner approval. Then open the project on autonomouswizardsystem.tech, save the plan there and send it to the build agent one part at a time, checking each part.
+- [ ] OpenBot plan approved (all nine parts; .lovable/plan/make-okooo-work-and-look-like-openbot-2026-12-31.md, also OPENBOT_PLAN.md in the project). Send one part at a time to the build agent with the owner's selected OpenRouter model, check it at 344px and 1280px in light and dark, then send the next. Stop for a key, payment, choice, or two failures on the same thing.
+  - [ ] Part 1 look and Home: sent, job af406fd2-af83-4548-8f7d-c12634f7cff6
+  - [ ] Part 2 chat · [ ] 3 conversations and agents · [ ] 4 memory and skills · [ ] 5 files · [ ] 6 tools and approvals · [ ] 7 routines · [ ] 8 teams · [ ] 9 connectors and usage
