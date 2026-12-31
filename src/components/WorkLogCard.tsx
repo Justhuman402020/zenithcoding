@@ -7,6 +7,7 @@ import { durationLabel } from "@/lib/work-log";
 import { useRunClock } from "@/hooks/use-run-clock";
 import type { RunClock } from "@/lib/run-clock";
 import { useQuery } from "@tanstack/react-query";
+import { LiveActivity, SavedActivity } from "@/components/WorkActivity";
 import { getWorkScreenshot } from "@/lib/work-screenshot.functions";
 
 export function WorkLogCard({
@@ -21,6 +22,7 @@ export function WorkLogCard({
   stepCount,
   fileCount,
   clock: savedClock,
+  live,
 }: {
   log?: string;
   title: string;
@@ -33,6 +35,8 @@ export function WorkLogCard({
   stepCount?: number;
   fileCount?: number;
   clock?: RunClock;
+  /** Shows every step of a running build here instead of one status line. */
+  live?: { traceId?: string | null; jobId?: string; hideNotes?: boolean };
 }) {
   const { steps, files } = parseWorkLog(log);
   const {data:screenshot}=useQuery({queryKey:["work-screenshot",projectId,runId],queryFn:()=>getWorkScreenshot({data:{projectId,runId}}),enabled:/^[jk]-/.test(runId),refetchInterval:running?5000:false,staleTime:60000});
@@ -55,7 +59,7 @@ export function WorkLogCard({
           </span>
           <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
         </div>
-        <div className="mt-2 flex items-center gap-2 text-sm text-muted-foreground">
+        {!live && <div className="mt-2 flex items-center gap-2 text-sm text-muted-foreground">
           {running ? (
             <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
           ) : (
@@ -65,7 +69,7 @@ export function WorkLogCard({
             {progress ||
               (running ? "Working…" : (steps[steps.length - 1]?.text ?? "Saved work log"))}
           </span>
-        </div>
+        </div>}
         <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-sm text-muted-foreground">
           {dur && (
             <span className="inline-flex items-center gap-1">
@@ -78,6 +82,8 @@ export function WorkLogCard({
           </span>
         </div>
       </Link>
+      {live && <LiveActivity traceId={live.traceId} jobId={live.jobId} hideNotes={live.hideNotes ?? false} now={progress || "Working…"} />}
+      {!running && runId.startsWith("j-") && <SavedActivity jobId={runId.slice(2)} />}
       {screenshot && <Link to="/work/$projectId/$runId" params={{projectId,runId}} search={{chatId}} className="mt-3 flex items-center gap-3" aria-label="Open saved preview screenshot"><img src={screenshot.url} alt={screenshot.label} className="h-16 w-24 shrink-0 rounded-md border object-cover object-top" /><span className="text-sm text-muted-foreground">{screenshot.phase} · {screenshot.status}</span></Link>}
       <Button asChild variant="ghost" size="sm" className="mt-1 h-7 px-0 text-muted-foreground">
         <Link

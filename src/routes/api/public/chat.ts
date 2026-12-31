@@ -301,17 +301,20 @@ export const Route = createFileRoute("/api/public/chat")({
         // A retry from the viewer must observe the saved job, never launch it twice.
         if (!isResume && existingJob && ["queued", "running"].includes(existingJob.status)) {
           return createUIMessageStreamResponse({
-            stream: createUIMessageStream({ execute: ({ writer }) => {
-              const id = crypto.randomUUID();
-              writer.write({ type: "text-start", id });
-              writer.write({ type: "text-delta", id, delta: "Your build is running on the server." });
-              writer.write({ type: "text-end", id });
-            } }),
+            // No filler text: the chat shows the run's real steps instead.
+            stream: createUIMessageStream({ execute: () => {} }),
           });
         }
         const { retryRecoverySave, persistRecoveryImages } = await import("@/lib/build-recovery.server");
+        // Getting ready can take 20+ seconds; say what is happening instead of staying silent.
+        const stage = (text: string) => {
+          trace.log("work.progress", { message: text });
+          void trace.flush();
+          if (jobId) void supabaseAdmin.from("chat_jobs").update({ progress: text, updated_at: new Date().toISOString() }).eq("id", jobId).in("status", ["queued", "running"]).then(() => undefined, () => undefined);
+        };
         // Save what's needed to restart this build on the server if the worker
         if (jobId) await supabaseAdmin.from("chat_jobs").update({ trace_id: trace.traceId }).eq("id", jobId);
+        stage(isResume ? "Reading your request and project" : "Saving your request");
         // is cut off after the phone disconnects, then arm the restart check.
         if (jobId && !planMode) {
           try {
@@ -548,12 +551,8 @@ export const Route = createFileRoute("/api/public/chat")({
           if (dispatchError) return fail(503, "Could not start the background build. No model work has started.");
           await trace.flush();
           return createUIMessageStreamResponse({
-            stream: createUIMessageStream({ execute: ({ writer }) => {
-              const id = crypto.randomUUID();
-              writer.write({ type: "text-start", id });
-              writer.write({ type: "text-delta", id, delta: "I'm on it. You can turn your screen off." });
-              writer.write({ type: "text-end", id });
-            } }),
+            // No filler text: it is never saved, so it stayed under the real reply.
+            stream: createUIMessageStream({ execute: () => {} }),
             headers: { ...traceHeaders, "x-forge-job-id": jobId },
           });
         }
@@ -590,6 +589,7 @@ export const Route = createFileRoute("/api/public/chat")({
           const visionPreference = selectedVision ?? (poolSettings?.vision_provider && poolSettings?.vision_model
             ? { provider: poolSettings.vision_provider, model: poolSettings.vision_model }
             : null);
+          stage("Looking at your images");
           const { planAttachedImages } = await import("@/lib/vision-planner.server");
           const { imageReaderRef } = await import("@/lib/image-delivery");
           const visualPlan = await planAttachedImages({
@@ -614,6 +614,7 @@ export const Route = createFileRoute("/api/public/chat")({
           trace.log("vision.plan", { detail: { provider: visualPlan.ref.provider, model: visualPlan.ref.model, failed: visualPlan.failed.length } });
         }
         // Ollama was already checked online; skip the ping (slow laptop models take a minute to answer).
+        stage("Connecting to your model");
         const pick = ollamaPick ?? await trace.time("model.pick", () =>
           pickAvailableModel(chain, providerKeys, providerRegistry, gateway),
         );
@@ -727,7 +728,7 @@ export const Route = createFileRoute("/api/public/chat")({
         };
         let requiredVisualContext = "";
         if (visualApproved && jobId) {
-          await supabaseAdmin.from("chat_jobs").update({ progress: "Taking real preview screenshots before diagnosing the repair" }).eq("id", jobId);
+          stage("Taking screenshots of your preview before I start");
           const before = await inspectRequiredPreview("before");
           requiredVisualContext = `\n\n## Required preview screenshot evidence\nStatus: ${before.status}\n${before.report}\nThis preview repair requires real screenshots before and after edits. Use the captured evidence to repair the existing source. If unverified, report the exact blocker; never claim live capture is absent without a failed check, or claim a visual pass. After edits the runner will capture again and return visible problems for repair. Do not publish.`;
         }
@@ -768,7 +769,7 @@ export const Route = createFileRoute("/api/public/chat")({
         const collabTools = (await import("@/lib/agent-collab.server")).createCollabTools({ projectId, userId, jobId, checks: collabChecks, holder: collabHolder, mode: planMode ? "plan" : imageBuild ? "image" : "build" });
         Object.assign(allTools, collabTools);
         // Plan mode is read-only: it can look at the project but never change it.
-        const tools = planMode
+        const rawTools = planMode
           ? ({
               list_files: allTools.list_files,
               read_file: allTools.read_file,
@@ -783,6 +784,9 @@ export const Route = createFileRoute("/api/public/chat")({
               update_tasks: collabTools.update_tasks,
             } as unknown as typeof allTools)
           : allTools;
+        const { withActivity, noteActivity } = await import("@/lib/work-activity.server");
+        const { actionLabel } = await import("@/lib/work-activity");
+        const tools = withActivity(rawTools, trace, (label) => setNow(label));
 
         // Brief the model on what this project IS. Chat history gets compacted
         // away over time and the fallback chain can hand the turn to a model
@@ -905,19 +909,26 @@ export const Route = createFileRoute("/api/public/chat")({
         const timeline: string[] = [];
         timeline.push(`${new Date().toISOString().slice(11, 19)} UTC · Selected reasoning effort: ${requestedEffort}`);
         if (scrolltideDraftId) timeline.push(`${new Date().toISOString().slice(11, 19)} UTC · Approved Scrolltide template restored from saved draft`);
-        const setProgress = (text: string) => {
+        // One save at a time, newest text wins, so an older step never overwrites a newer one.
+        let savingNow = false;
+        function setNow(text: string) {
           progressText = text;
+          if (!jobId || savingNow) return;
+          savingNow = true;
+          void (async () => {
+            let saved: string | null = null;
+            while (saved !== progressText) {
+              saved = progressText;
+              await supabaseAdmin.from("chat_jobs").update({ progress: saved, updated_at: new Date().toISOString() }).eq("id", jobId).in("status", ["queued", "running"]).then(() => undefined, () => undefined);
+            }
+            savingNow = false;
+          })();
+        }
+        const setProgress = (text: string) => {
           trace.log("work.progress", { message: text });
           void trace.flush();
           if (timeline[timeline.length - 1]?.endsWith(text) !== true) timeline.push(`${new Date().toISOString().slice(11, 19)} UTC · ${text}`);
-          if (jobId) {
-            void supabaseAdmin
-              .from("chat_jobs")
-              .update({ progress: text, updated_at: new Date().toISOString() })
-              .eq("id", jobId)
-              .in("status", ["queued", "running"])
-              .then(() => undefined, () => undefined);
-          }
+          setNow(text);
         };
 
         // Shared work record so a fallback model never starts blind.
@@ -1118,6 +1129,9 @@ export const Route = createFileRoute("/api/public/chat")({
             let firstTokenAt: number | null = null;
             const streamStartedAt = Date.now();
             const injected: { at: number; msg: any }[] = [];
+            // The agent's own words are saved before the action they introduce.
+            let spoken = "";
+            const flushSpoken = () => { const text = stripThinking(spoken); spoken = ""; noteActivity(trace, text); };
             const basePrepare = (opts: any): any => {
                 createPrepareStep(needsFileChange, trace)(opts);
                 const editNote = (lookOnlyAction(stepsWithoutEdit, needsFileChange) === "nudge" ? `\n\n${LOOK_ONLY_NOTE}` : "") + (stalled ? `\n\n${STALL_NOTE}` : "");
@@ -1145,11 +1159,15 @@ export const Route = createFileRoute("/api/public/chat")({
               abortSignal: attemptAbort.signal,
               onChunk: ({ chunk }: any) => {
                 kick();
+                if (chunk?.type === "text-delta") { if (!spoken) setNow("Writing to you"); spoken += String(chunk.text ?? chunk.delta ?? ""); }
+                else if (chunk?.type === "tool-input-start") { flushSpoken(); setNow(`Preparing: ${actionLabel(String(chunk.toolName ?? "tool")).toLowerCase()}`); }
+                else if (chunk?.type === "tool-call") flushSpoken();
                 if (firstTokenAt == null && (chunk?.type === "text-delta" || chunk?.type === "reasoning-delta" || chunk?.type === "tool-call")) firstTokenAt = Date.now();
                 if (chunk?.type === "text-delta" || chunk?.type === "reasoning-delta") streamedChars += String(chunk.text ?? chunk.delta ?? "").length;
               },
               onStepFinish: async (step: any) => {
                 kick();
+                flushSpoken();
                 stepNo += 1;
                 attemptStepCount += 1;
                 attemptSteps = step?.response?.messages ?? attemptSteps;
@@ -1201,6 +1219,7 @@ export const Route = createFileRoute("/api/public/chat")({
               },
               prepareStep: async (opts: any) => {
                 const base = basePrepare(opts);
+                setNow(opts.stepNumber ? "Thinking about the next step" : "Thinking about your request");
                 if (jobId) {
                   const { takeNowMessages } = await import("@/lib/agent-collab.server");
                   const { NOW_NOTE } = await import("@/lib/agent-collab");
@@ -1266,6 +1285,7 @@ export const Route = createFileRoute("/api/public/chat")({
             // Drain the stream on the server no matter what the browser does.
             await result.consumeStream({ onError: (e) => { failure ??= errText(e); } });
             if (watchdog) clearTimeout(watchdog);
+            flushSpoken(); // words from a step that was cut off
             {
               const { recordModelCall } = await import("@/lib/workspace-ai.server");
               const { classifySection } = await import("@/lib/model-calls");

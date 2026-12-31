@@ -28,6 +28,7 @@ import { cleanChatRows, readSavedMessages, mergeSavedMessages } from "@/lib/chat
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { WorkLogCard } from "@/components/WorkLogCard";
+import { SavedActivity } from "@/components/WorkActivity";
 import { messageRunId } from "@/lib/work-log";
 import { BrowserCheckView, type BrowserCheck } from "@/components/BrowserCheckView";
 import { runBrowserCheck } from "@/lib/browser-check.functions";
@@ -64,11 +65,6 @@ import {
   Eye,
   Code2,
   CheckCircle2,
-  Pencil,
-  FilePlus2,
-  FileSearch,
-  FileX2,
-  ListTree,
   Paperclip,
   Camera,
   X,
@@ -203,6 +199,7 @@ type LatestJob = {
   work_paused_at?: string | null;
   work_paused_ms?: number;
   completed_at?: string | null;
+  trace_id?: string | null;
 };
 
 function PoolLedger({ rows }: { rows: any[] }) {
@@ -352,23 +349,6 @@ async function sampleVideoFrames(file: File, maxFrames = 4): Promise<AttachmentF
     return frames;
   } finally {
     URL.revokeObjectURL(objectUrl);
-  }
-}
-
-function toolLabel(toolName: string, input: any, state: string) {
-  const verbing = state === "output-available" ? "done" : "active";
-  const path = input?.path as string | undefined;
-  switch (toolName) {
-    case "write_file":
-      return { icon: verbing === "done" ? CheckCircle2 : Pencil, label: verbing === "done" ? `Updated ${path ?? "file"}` : `Editing ${path ?? "file"}…` };
-    case "read_file":
-      return { icon: FileSearch, label: verbing === "done" ? `Read ${path ?? "file"}` : `Reading ${path ?? "file"}…` };
-    case "delete_file":
-      return { icon: FileX2, label: verbing === "done" ? `Deleted ${path ?? "file"}` : `Deleting ${path ?? "file"}…` };
-    case "list_files":
-      return { icon: ListTree, label: verbing === "done" ? "Listed files" : "Listing files…" };
-    default:
-      return { icon: FilePlus2, label: toolName };
   }
 }
 
@@ -1531,7 +1511,7 @@ function ProjectEditor() {
       if (disposed || !navigator.onLine) return;
       const { data: jobs } = await supabase
         .from("chat_jobs")
-        .select("id,status,progress,error,updated_at,outcome,steps_done,files_changed,rounds,auto_resumes,pool_ledger,paused_at_key,prompt,request_key,created_at,work_started_at,work_paused_at,work_paused_ms,completed_at")
+        .select("id,status,progress,error,updated_at,outcome,steps_done,files_changed,rounds,auto_resumes,pool_ledger,paused_at_key,prompt,request_key,created_at,work_started_at,work_paused_at,work_paused_ms,completed_at,trace_id")
         .eq("project_id", projectId)
         .order("created_at", { ascending: false })
         .limit(5);
@@ -2536,40 +2516,12 @@ function ProjectEditor() {
                   </div>
                 </details>
               )}
-              {isBusy && <WorkLogCard projectId={projectId} runId={latestJob && ["running", "queued"].includes(latestJob.status) ? `j-${latestJob.id}` : `k-${requestKeyRef.current ?? "pending"}`} title={latestJob?.prompt ?? "Current task"} running progress={remoteWorking ?? latestJob?.progress ?? "Working…"} stepCount={latestJob?.steps_done} fileCount={latestJob?.files_changed} clock={latestJob ?? undefined} />}
-              {isStreaming && (() => {
-                const last = messages[messages.length - 1];
-                const lastTools = last?.parts.filter((p: any) => typeof p.type === "string" && p.type.startsWith("tool-")) ?? [];
-                const activeTool = [...lastTools].reverse().find((t: any) => t.state !== "output-available") as any;
-                const latestTool = lastTools[lastTools.length - 1] as any;
-                const text = last?.parts.map((p: any) => (p.type === "text" ? p.text : "")).join("") ?? "";
-                let stage: "thinking" | "working" = "thinking";
-                let label = "Thinking…";
-                if (activeTool) {
-                  stage = "working";
-                  const name = String(activeTool.type).replace("tool-", "");
-                  label = toolLabel(name, activeTool.input, activeTool.state).label;
-                } else if (text.length > 0) {
-                  stage = "working";
-                  label = "Writing response…";
-                } else if (latestTool) {
-                  stage = "working";
-                  const name = String(latestTool.type).replace("tool-", "");
-                  label = toolLabel(name, latestTool.input, latestTool.state).label;
-                }
-                return (
-                  <div className="flex items-center gap-2 rounded-xl hairline-gold bg-card/60 px-3 py-2 text-sm">
-                    {stage === "working" ? (
-                      <HammerIcon className="h-4 w-4 text-primary animate-pulse shrink-0" />
-                    ) : (
-                      <Loader2 className="h-4 w-4 text-primary animate-spin shrink-0" />
-                    )}
-                    <span className="font-medium text-foreground">
-                      {stage === "working" ? "Working" : "Thinking"}
-                    </span>
-                    <span className="text-muted-foreground truncate">· {label}</span>
-                  </div>
-                );
+              {isBusy && (() => {
+                // Until the new job is saved, the newest one listed is the previous build.
+                const job = latestJob && isActiveChatJob(latestJob) ? latestJob : null;
+                return <WorkLogCard projectId={projectId} runId={job ? `j-${job.id}` : `k-${requestKeyRef.current ?? "pending"}`} title={job?.prompt ?? "Current task"} running
+                  progress={job?.progress ?? remoteWorking ?? "Sending your message"} stepCount={job?.steps_done ?? 0} fileCount={job?.files_changed ?? 0} clock={job ?? {}}
+                  live={{ traceId: job?.trace_id ?? null, ...(job ? { jobId: job.id } : {}), hideNotes: isStreaming }} />;
               })()}
               {backendSetupQ.data?.state === "pending" ? (
                 <BackendSetupCard projectId={projectId} hasSaved={backendSetupQ.data.hasSaved} onDone={() => void backendSetupQ.refetch()} />
@@ -2719,14 +2671,16 @@ function ProjectEditor() {
                     </div>
                   );
                 }
-                if (!kind || kind === "stopped" || kind === "failed") return null;
+                if (!kind) return null;
                 const restarts = latestJob.auto_resumes ?? 0;
                 const counts = `${latestJob.steps_done} step${latestJob.steps_done === 1 ? "" : "s"}, ${latestJob.files_changed} file${latestJob.files_changed === 1 ? "" : "s"} changed${restarts ? ` · restarted ${restarts} time${restarts === 1 ? "" : "s"} by the server` : ""}`;
                 const title =
-                  kind === "finished" ? "Finished" : kind === "stopped_early" ? "Stopped early" : kind === "out_of_keys" ? "Out of AI keys" : "Interrupted";
+                  kind === "finished" ? "Finished" : kind === "stopped" ? "Stopped by you" : kind === "failed" ? "It didn't work" : kind === "incomplete" ? "Not finished" : kind === "stopped_early" ? "Stopped early" : kind === "out_of_keys" ? "Out of AI keys" : "Interrupted";
                 const detail =
                   kind === "finished"
                     ? counts
+                    : kind === "stopped" || kind === "failed" || kind === "incomplete"
+                      ? (kind !== "stopped" && latestJob.error ? getChatErrorMessage(new Error(latestJob.error)) : counts)
                     : kind === "stopped_early"
                       ? `${counts} · ran ${latestJob.rounds} round(s) and hit the step limit`
                       : kind === "out_of_keys"
@@ -2763,6 +2717,8 @@ function ProjectEditor() {
                         </Button>
                       </div>
                     </div>
+                    {/* These runs have no saved reply, so their steps are shown here. */}
+                    {kind !== "finished" && <SavedActivity key={latestJob.id} jobId={latestJob.id} defaultOpen />}
                   </div>
                 );
               })()}

@@ -1,0 +1,72 @@
+import { useEffect, useState } from "react";
+import ReactMarkdown from "react-markdown";
+import { AlertCircle, Check, ChevronDown, CircleStop, Loader2 } from "lucide-react";
+import { useWorkActivity } from "@/hooks/use-work-activity";
+import { durationLabel } from "@/lib/work-log";
+import type { ActivityItem } from "@/lib/work-activity";
+
+function Line({ item }: { item: ActivityItem }) {
+  if (item.kind === "note")
+    return <li className="prose prose-invert max-w-none break-words py-1 text-base text-foreground"><ReactMarkdown>{item.text}</ReactMarkdown></li>;
+  const Icon = item.state === "running" ? Loader2 : item.state === "error" ? AlertCircle : item.state === "stopped" ? CircleStop : Check;
+  return (
+    <li className="flex items-start gap-2 text-sm">
+      <Icon className={`mt-0.5 h-4 w-4 shrink-0 ${item.state === "running" ? "animate-spin text-primary" : item.state === "error" ? "text-destructive" : "text-muted-foreground"}`} />
+      <div className="min-w-0 flex-1">
+        <span className={`break-words [overflow-wrap:anywhere] ${item.state === "running" ? "text-foreground" : "text-muted-foreground"}`}>
+          {item.text}{item.state === "error" && item.kind === "action" ? " — didn't work" : item.state === "stopped" ? " — stopped" : ""}
+        </span>
+        {item.ms != null && item.ms >= 1000 && <span className="ml-2 whitespace-nowrap text-xs text-muted-foreground">{durationLabel(item.ms)}</span>}
+        {item.error && <p className="mt-0.5 line-clamp-4 whitespace-pre-wrap break-words text-xs text-destructive [overflow-wrap:anywhere]">{item.error}</p>}
+      </div>
+    </li>
+  );
+}
+
+/** Seconds since the agent's current step last changed, so a slow step never looks frozen. */
+function NowLine({ text }: { text: string }) {
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    const start = Date.now();
+    setSeconds(0);
+    const timer = window.setInterval(() => setSeconds(Math.floor((Date.now() - start) / 1000)), 1000);
+    return () => window.clearInterval(timer);
+  }, [text]);
+  return (
+    <p className="mt-3 flex items-start gap-2 text-sm font-medium" role="status">
+      <Loader2 className="mt-0.5 h-4 w-4 shrink-0 animate-spin text-primary" />
+      <span className="min-w-0 flex-1 break-words [overflow-wrap:anywhere]">{text}</span>
+      {seconds >= 3 && <span className="shrink-0 tabular-nums text-muted-foreground" aria-hidden="true">{durationLabel(seconds * 1000)}</span>}
+    </p>
+  );
+}
+
+/** Live, open list of everything the agent says and does. */
+export function LiveActivity({ traceId, jobId, now, hideNotes = false }: { traceId?: string | null | undefined; jobId?: string | undefined; now: string; hideNotes?: boolean }) {
+  const { items, failed } = useWorkActivity({ traceId, jobId, active: true });
+  const shown = hideNotes ? items.filter((i) => i.kind !== "note") : items;
+  return (
+    <div className="mt-3 border-t border-border pt-3">
+      {shown.length > 0 && <ol className="space-y-2" aria-label="What the agent is doing">{shown.map((i) => <Line key={i.id} item={i} />)}</ol>}
+      {failed && <p className="mt-2 text-sm text-muted-foreground">Couldn't load the newest steps. Trying again…</p>}
+      <NowLine text={now} />
+    </div>
+  );
+}
+
+/** The same list for a run that has ended, loaded when it is opened. */
+export function SavedActivity({ jobId, defaultOpen = false }: { jobId: string; defaultOpen?: boolean }) {
+  const [open, setOpen] = useState(defaultOpen);
+  const { items, loaded, failed } = useWorkActivity({ jobId, active: false, enabled: open });
+  return (
+    <div className="mt-2">
+      <button type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="flex min-h-9 items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
+        <ChevronDown className={`h-4 w-4 transition-transform ${open ? "rotate-180" : ""}`} />
+        {open ? "Hide what I did" : "Show everything I did"}
+      </button>
+      {open && (items.length
+        ? <ol className="mt-2 space-y-2" aria-label="Everything the agent did">{items.map((i) => <Line key={i.id} item={i} />)}</ol>
+        : <p className="mt-1 text-sm text-muted-foreground">{failed ? "Couldn't load the steps. Close and open this again." : loaded ? "No steps were saved for this run." : "Loading steps…"}</p>)}
+    </div>
+  );
+}

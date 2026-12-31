@@ -38,7 +38,13 @@ export function useChatScroll(content: unknown, view?: unknown) {
       observer?.observe(el);
       for (const child of el.children) observer?.observe(child);
     }
-    return () => { cancelAnimationFrame(frame); observer?.disconnect(); };
+    // Cards that appear later (a build's live steps) must be followed too.
+    const added = typeof MutationObserver === "undefined" ? null : new MutationObserver((changes) => {
+      for (const change of changes) for (const node of change.addedNodes) if (node instanceof Element) observer?.observe(node);
+      follow();
+    });
+    if (el) added?.observe(el, { childList: true });
+    return () => { cancelAnimationFrame(frame); observer?.disconnect(); added?.disconnect(); };
   }, [content, view]);
   const scrollHandlers = {
     onTouchStart: () => { touching.current = true; pause(); },

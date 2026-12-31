@@ -67,6 +67,8 @@ export function mergeSavedMessages<T extends { id: string; role: string; parts: 
   }).join("").trim();
   const savedUserTexts = new Set(saved.filter((message) => message.role === "user").map(text));
   const pending = current.filter((message) => !ids.has(message.id) &&
+    // Fixed status lines from older versions were never real replies.
+    !(message.role === "assistant" && /^(I'm on it\. You can turn your screen off\.|Your build is running on the server\.)$/.test(text(message))) &&
     !(message.role === "user" && text(message) && savedUserTexts.has(text(message))));
   return [...saved, ...pending];
 }
