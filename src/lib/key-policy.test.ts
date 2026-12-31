@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { deletionAsked, functionBundle, functionEnvNames, isSyncableKey, keyHostAllowed, redactKeys, replaceKeySql, replacementAsked, wrongKeyFor } from "./key-policy";
 import { completionGate, actionDoneInStep } from "./completion-gate";
 import { cardKind, plainOptions, secretRequestOptions } from "./agent-collab";
-import { detectPastedApiKey, pastedKeyIsCertain } from "./chat-followups";
+import { detectPastedApiKey, detectSecretIntent, pastedKeyIsCertain, providerBaseUrlForKey } from "./chat-followups";
 
 describe("deleting keys", () => {
   it("accepts the owner's real request, even split over messages", () => {
@@ -106,5 +106,15 @@ describe("a real key under the wrong company's name", () => {
     expect(wrongKeyFor("DEEPSEEK_API_KEY", "sk-" + "c".repeat(32))).toBeNull();
     expect(wrongKeyFor("OPENROUTER_API_KEY", "sk-" + "c".repeat(32))).toBeNull();
     expect(wrongKeyFor("MY_KEY", claude)).toBeNull();
+  });
+  it("keeps OpenRouter when the requested model is Claude in any new agent", () => {
+    const intent = detectSecretIntent(`Save ${router} for my new agent using anthropic/claude`);
+    expect(intent?.key).toBe("OPENROUTER_API_KEY");
+    expect(providerBaseUrlForKey(intent!.key)).toBe("https://openrouter.ai/api/v1");
+    expect(wrongKeyFor("ANTHROPIC_API_KEY", intent!.value!)).toMatchObject({ saveAs: "OPENROUTER_API_KEY" });
+  });
+  it("preserves the full pasted OpenRouter key instead of a partial match", () => {
+    const value = `sk-or-v1-${"a".repeat(24)}-${"b".repeat(24)}`;
+    expect(detectPastedApiKey(value)).toMatchObject({ key: "OPENROUTER_API_KEY", value });
   });
 });

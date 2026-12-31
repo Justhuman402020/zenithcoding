@@ -151,3 +151,6 @@
 - [x] Show the model's words while it types (project chat, side chat, work details, agents list) and keep every reply, also from unfinished runs
 - [x] ZIP import froze on ZIPs with one wrapper folder: fixed
 - [x] Confirmed real build bed58bd9 saved live words and ran the typecheck after the edits: passed in 9 seconds. Latest continuation/typing polish awaits final publication.
+
+- [x] Apply provider/model separation and full clickable OpenRouter catalog instructions to every generated agent, not only Okooo; fix shared paste handling to prefer the actual key over Claude model mentions.
+- [ ] Repair the reported new agent app and verify its full clickable catalog: waiting for its name or confirmation that the report concerns Wizard AI Models. OpenBot rebuild remains pending that target clarification.

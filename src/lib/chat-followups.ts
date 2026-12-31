@@ -17,6 +17,9 @@ const PROVIDER_KEYS: Array<[RegExp, string]> = [
 export type SecretIntent = { key: string; reason: string; value?: string };
 
 export function detectSecretIntent(text: string): SecretIntent | null {
+  // A model name (e.g. Claude through OpenRouter) is not the key's provider.
+  const pasted = detectPastedApiKey(text);
+  if (pasted && pastedKeyIsCertain(pasted.value ?? "")) return pasted;
   if (!API_KEY_INTENT.test(text)) return null;
   const provider = PROVIDER_KEYS.find(([pattern]) => pattern.test(text));
   const key = provider?.[1] ?? "API_KEY";
@@ -32,7 +35,7 @@ function reasonFor(key: string) {
 // with zero extra clicks and the key never travels to the model in chat text.
 const RAW_KEY_PATTERNS: Array<[RegExp, string]> = [
   [/\bgsk_[A-Za-z0-9]{20,}\b/, "GROQ_API_KEY"],
-  [/\bsk-or-v1-[A-Za-z0-9]{20,}\b/, "OPENROUTER_API_KEY"],
+  [/\bsk-or-[A-Za-z0-9_-]{20,}\b/, "OPENROUTER_API_KEY"],
   [/\bxai-[A-Za-z0-9]{20,}\b/, "XAI_API_KEY"],
   [/\bsk-ant-[A-Za-z0-9\-_]{20,}\b/, "ANTHROPIC_API_KEY"],
   [/\bsk_(?:live|test)_[A-Za-z0-9]{16,}\b/, "STRIPE_SECRET_KEY"],
