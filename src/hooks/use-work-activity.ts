@@ -61,7 +61,7 @@ export function useWorkActivity(run: { jobId?: string | undefined; traceId?: str
     };
     void load();
     if (!active) return () => { disposed = true; };
-    const timer = window.setInterval(() => { if (document.visibilityState === "visible") void load(); }, 1500);
+    const timer = window.setInterval(() => { if (document.visibilityState === "visible") void load(); }, 800);
     const wake = () => { if (document.visibilityState === "visible") void load(); };
     document.addEventListener("visibilitychange", wake);
     return () => { disposed = true; window.clearInterval(timer); document.removeEventListener("visibilitychange", wake); };

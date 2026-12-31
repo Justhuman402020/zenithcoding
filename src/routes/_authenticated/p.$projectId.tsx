@@ -1596,6 +1596,8 @@ function ProjectEditor() {
     if (!last || last.role !== "assistant") return;
     const text = last.parts.map((part) => (part.type === "text" ? part.text : "")).join("");
     if (!text.includes("[[FORGE_CONTINUE]]")) return;
+    // Opening the page again must not ask to continue work that is already running.
+    if (!latestJob || isActiveChatJob(latestJob)) return;
     if (continuedMessagesRef.current.has(last.id)) return;
     continuedMessagesRef.current.add(last.id);
     if (autoContinueRef.current >= 3) return;
@@ -1604,7 +1606,7 @@ function ProjectEditor() {
     void sendMessage({
       text: "Continue exactly where you stopped. Do not repeat finished work, and finish the remaining steps.",
     });
-  }, [messages, isStreaming, chatReady, token, sendMessage]);
+  }, [messages, isStreaming, chatReady, token, sendMessage, latestJob]);
 
   // After EVERY completed assistant turn, offer one contextual next step based
   // on that exact request and any files that changed. Never a static prompt.
