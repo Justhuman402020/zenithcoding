@@ -41,3 +41,5 @@
 - Key boxes are agent_questions rows (action "secret"), not stream tool parts, because server-run builds never stream tool parts to the screen.
 - Edge functions go live only through deploy_edge_function (multipart upload); the JSON Management tool cannot deploy, and a saved file alone changes nothing live.
 - Test an OpenRouter key against /api/v1/key, never /models, which answers any key.
+- replace_key tests the new key before writing and swaps exactly one target (function secret, Vault, or one table row); a rejected key never overwrites a working one.
+- Attached images: MAX_ATTACHED_IMAGES (image-delivery.ts) is the one limit; sets are read in groups with numbered notes, because one summary of many images drops details.

@@ -7,7 +7,7 @@ import { importReportText, readImportReport, saveImportReport, type ImportReport
 import { buildStoragePath } from "@/lib/publish-files";
 import { ScrolltideTemplates } from "@/components/ScrolltideTemplates";
 import { isScrolltideLookup } from "@/lib/runtime-mcp/scrolltide-policy";
-import { editorRequestChoice, type EditorBuildMode } from "@/lib/image-delivery";
+import { latestImagesOnly, MAX_ATTACHED_IMAGES, editorRequestChoice, type EditorBuildMode } from "@/lib/image-delivery";
 import { buildEngineLabel, isEditorBuildEngine, type EditorBuildEngine } from "@/lib/direct-build";
 import { handoffPlanPrompt } from "@/lib/chat-handoff";
 import { keyQuestion, isSSRBuildError, rebuildPlanPrompt, rebuildPrompt, ssrFrameworkFromPackage, type KeyIntake } from "@/lib/import-intake";
@@ -251,6 +251,28 @@ function readFileAsDataUrl(file: File) {
     reader.onerror = reject;
     reader.readAsDataURL(file);
   });
+}
+
+/** A big set is resized to a readable size so 50 phone photos still fit in one message. */
+async function readImageForSet(file: File): Promise<{ url: string; mediaType: string }> {
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.src = objectUrl;
+    await img.decode();
+    const scale = Math.min(1, 1280 / Math.max(img.naturalWidth, img.naturalHeight, 1));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("No canvas");
+    context.fillStyle = "#fff";
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(img, 0, 0, canvas.width, canvas.height);
+    const url = canvas.toDataURL("image/jpeg", 0.8);
+    canvas.width = canvas.height = 0; // frees memory on iPhone between photos
+    return { url, mediaType: "image/jpeg" };
+  } finally { URL.revokeObjectURL(objectUrl); }
 }
 
 function formatRelativeTime(iso: string) {
@@ -953,6 +975,7 @@ function ProjectEditor() {
     () =>
       new DefaultChatTransport({
         api: "/api/public/chat",
+        prepareSendMessagesRequest: ({ id, messages: all, trigger, messageId, body }) => ({ body: { ...body, id, trigger, messageId, messages: latestImagesOnly(all) } }),
         headers: async (): Promise<Record<string, string>> => {
           const { data } = await supabase.auth.getSession();
           const accessToken = data.session?.access_token ?? tokenRef.current;
@@ -1876,19 +1899,33 @@ function ProjectEditor() {
 
   async function onPickFiles(list: FileList | null) {
     if (!list) return;
-    const arr = Array.from(list).slice(0, 4);
-    const reads = await Promise.all(
-      arr.map(async (f) => {
+    const all = Array.from(list);
+    const room = MAX_ATTACHED_IMAGES - attachments.length;
+    const arr = all.slice(0, Math.max(0, room));
+    if (all.length > arr.length) toast.warning(`${MAX_ATTACHED_IMAGES} is the most for one message. ${all.length - arr.length} left out.`);
+    if (!arr.length) return;
+    const isSet = arr.length + attachments.length > 4;
+    const failed: string[] = [];
+    // Four at a time keeps a phone from running out of memory.
+    for (let i = 0; i < arr.length; i += 4) {
+      if (isSet) toast.loading(`Adding ${Math.min(i + 4, arr.length)} of ${arr.length}…`, { id: "adding-images" });
+      const reads = await Promise.all(arr.slice(i, i + 4).map(async (f): Promise<Attachment | null> => {
+        try {
         const mediaType = f.type || (f.name.toLowerCase().endsWith(".mp4") ? "video/mp4" : "image/png");
+        if (isSet && mediaType.startsWith("image/")) return { name: f.name, ...(await readImageForSet(f)) };
         const url = await readFileAsDataUrl(f);
         if (mediaType.startsWith("video/")) {
           const frames = await sampleVideoFrames(f).catch(() => []);
           return { name: f.name, mediaType, url, frames };
         }
         return { name: f.name, mediaType, url };
-      }),
-    );
-    setAttachments((cur) => [...cur, ...reads].slice(0, 4));
+        } catch { failed.push(f.name); return null; }
+      }));
+      const ready = reads.filter((r): r is Attachment => !!r);
+      setAttachments((cur) => [...cur, ...ready].slice(0, MAX_ATTACHED_IMAGES));
+    }
+    if (isSet) toast.success(`${arr.length - failed.length} added`, { id: "adding-images" });
+    if (failed.length) toast.error(`Could not read ${failed.length}: ${failed.slice(0, 3).join(", ")}`);
   }
 
   const publicUrl = useMemo(() => {
@@ -2871,6 +2908,7 @@ function ProjectEditor() {
                   ))}
                 </div>
               )}
+              {attachments.length > 4 && <p className="text-xs text-muted-foreground" role="status">{attachments.length} of {MAX_ATTACHED_IMAGES} attached</p>}
               {attachments.length > 0 && (
                 <div className="flex gap-2 overflow-x-auto">
                   {attachments.map((a, i) => (
@@ -2882,6 +2920,7 @@ function ProjectEditor() {
                       )}
                       <button
                         type="button"
+                        aria-label={`Remove ${a.name}`}
                         onClick={() => setAttachments((cur) => cur.filter((_, j) => j !== i))}
                         className="absolute -top-1 -right-1 h-5 w-5 rounded-full bg-background border border-border flex items-center justify-center"
                       >

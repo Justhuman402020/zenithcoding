@@ -14,6 +14,8 @@ export function ownerWords(message: string) {
   return /^(yes|yeah|yep|ok|okay|sure|go ahead|delete|remove)\b/i.test(answer) ? `${answer} — ${question.replace(/https?:\/\/\S+/gi, "")}` : answer;
 }
 
+const REPLACE_WORD = /\b(replace|swap|change|switch|update|overwrite|use|put)\b/i;
+const REPLACE_REFUSED = /\b(don'?t|dont|do not|never|not to|without)\b[^.!?\n]{0,30}\b(replace|replacing|swap|change|changing|switch|update|overwrite|use|put)\b/i;
 const DELETE_WORD = /\b(delete|deleting|remove|erase|wipe|get rid of|clear)\b/i;
 const DELETE_REFUSED = /\b(don'?t|dont|do not|never|not to|without)\b[^.!?\n]{0,30}\b(delete|deleting|remove|erase|wipe|clear)\b/i;
 const GENERIC = new Set(["api", "key", "keys", "secret", "token", "vite", "access", "url"]);
@@ -24,9 +26,18 @@ const squash = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "");
  * the last 3 messages, and this key named in one of the last 6 (or "all keys"). Messages are newest first.
  */
 export function deletionAsked(messagesNewestFirst: string[], name: string, exactLabel = false): boolean {
+  return asked(messagesNewestFirst, name, exactLabel, DELETE_WORD, DELETE_REFUSED);
+}
+
+/** Replacing a key loses the old value, so it follows the same rule as deleting one. */
+export function replacementAsked(messagesNewestFirst: string[], name: string): boolean {
+  return asked(messagesNewestFirst, name, false, REPLACE_WORD, REPLACE_REFUSED);
+}
+
+function asked(messagesNewestFirst: string[], name: string, exactLabel: boolean, wanted: RegExp, refused: RegExp): boolean {
   const said = messagesNewestFirst.map(ownerWords);
-  const decision = said.slice(0, 3).find((m) => DELETE_WORD.test(m));
-  if (!decision || DELETE_REFUSED.test(decision)) return false;
+  const decision = said.slice(0, 3).find((m) => wanted.test(m));
+  if (!decision || refused.test(decision)) return false;
   if (/\b(all|every|both)\b[^.!?\n]{0,25}\b(keys?|secrets?|credentials?)\b/i.test(decision)) return true;
   const recent = said.slice(0, 6).map(squash);
   if (squash(name) && recent.some((m) => m.includes(squash(name)))) return true;
@@ -53,6 +64,17 @@ export function functionEnvNames(sources: string[]) {
   const names = new Set<string>();
   for (const s of sources) for (const m of s.matchAll(/Deno\.env\.get\(\s*["'`]([A-Za-z_]\w*)["'`]\s*\)/g)) names.add(m[1]!);
   return [...names].filter((n) => !/^(SUPABASE_|SB_|DENO_)/.test(n));
+}
+
+/** SQL that swaps one key held in a table row; it changes nothing unless exactly one row matches. */
+export function replaceKeySql(table: string, column: string, match: Record<string, string>, value: string, tag: string): string | null {
+  const ident = /^[a-z_][a-z0-9_]{0,62}$/i;
+  const [schema, name] = table.includes(".") ? table.split(".", 2) : ["public", table];
+  const where = Object.entries(match);
+  if (![schema, name, column, ...where.map(([k]) => k)].every((x) => ident.test(x ?? "")) || !where.length || !/^[a-z0-9]{8,}$/i.test(tag)) return null;
+  if ([value, ...where.map(([, v]) => v)].some((v) => v.includes(tag))) return null;
+  const lit = (v: string) => `$k${tag}$${v}$k${tag}$`;
+  return `do $run${tag}$ declare n integer; begin update "${schema}"."${name}" set "${column}" = ${lit(value)} where ${where.map(([k, v]) => `"${k}"::text = ${lit(v)}`).join(" and ")}; get diagnostics n = row_count; if n <> 1 then raise exception 'expected 1 matching row, found %', n; end if; end $run${tag}$;`;
 }
 
 type SourceFile = { path: string; content: string };

@@ -8,7 +8,7 @@ export type GateResult = { ok: true } | { ok: false; reason: string; nudge: stri
 export const CHANGE_TOOLS = new Set(["write_file", "edit_file", "patch_file", "delete_file"]);
 
 /** Finished work that leaves no file behind: a deleted key or a function put live must not be sent back as "nothing changed". */
-export const ACTION_TOOLS = new Set(["delete_key", "copy_key", "attach_credential", "deploy_edge_function", "request_secret", "connect_supabase_project", "power_site_chat"]);
+export const ACTION_TOOLS = new Set(["delete_key", "replace_key", "copy_key", "attach_credential", "deploy_edge_function", "request_secret", "connect_supabase_project", "power_site_chat"]);
 export function actionDoneInStep(step: { toolResults?: any[] } | undefined): boolean {
   return (step?.toolResults ?? []).some((r) => ACTION_TOOLS.has(String(r?.toolName ?? "")) && (r?.output ?? r?.result)?.ok === true);
 }

@@ -22,7 +22,7 @@ export const getDraft = createServerFn({ method: "GET" })
 
 export const saveDraft = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((d: unknown) => pid.extend({ content: z.string().max(100_000), attachments: z.array(z.any()).max(10), device: z.string().max(80) }).parse(d))
+  .inputValidator((d: unknown) => pid.extend({ content: z.string().max(100_000), attachments: z.array(z.any()).max(50), device: z.string().max(80) }).parse(d))
   .handler(async ({ data, context }) => {
     const db = await owns(context, data.projectId);
     const { error } = await db.from("chat_drafts").upsert({ user_id: (context as any).userId, project_id: data.projectId, content: data.content, attachments: data.attachments, from_device: data.device, updated_at: new Date().toISOString() });

@@ -1,7 +1,7 @@
 // Agent tools that copy, delete, test and use saved keys by name. The model never receives a value.
 import { tool } from "ai";
 import { z } from "zod";
-import { deletionAsked, keyHostAllowed, redactKeys } from "./key-policy";
+import { deletionAsked, isSyncableKey, keyHostAllowed, redactKeys, replaceKeySql, replacementAsked } from "./key-policy";
 import { deleteSupabaseKeys, deployFunction, projectSecret, readProjectSecrets, secretValues, syncKeysToSupabase } from "./supabase-keys.server";
 
 type Opts = {
@@ -61,6 +61,52 @@ export function createKeyTools(opts: Opts) {
         if (to === "project") return done({ ok: true, copied: [target] });
         const r = await syncKeysToSupabase(projectId, [target]);
         return done({ ok: r.status === "saved", copied: r.names, ...(r.status === "saved" ? {} : { error: r.error ?? (r.status === "not_connected" ? "No Supabase connected to this project." : "Supabase provides SUPABASE_ names itself and public names are not private keys, so this one is not copied.") }) });
+      },
+    }),
+    replace_key: tool({
+      description:
+        "Replace a key that is already in the project's Supabase with another saved key, when the owner asked for it. The new key is tested first when its provider is known, and a rejected key never replaces a working one. You never see either value. new_from/new_name = the key to put in ('project': a name from list_secrets, 'brain': exact Brain label; if the owner must paste it, call request_secret first and continue once it is saved). replaces = the key being replaced, in the owner's words or its name (e.g. OPENROUTER_API_KEY). where 'supabase' = function secret, 'vault' = Supabase Vault, 'table' = one row of a table (give table, column and match, e.g. match {provider: 'openrouter', user_id: '...'}; find them with execute_sql). After a table replace, also update any hint column kept beside it, then test the feature once.",
+      inputSchema: z.object({
+        new_from: z.enum(["project", "brain"]),
+        new_name: z.string().min(1).max(200),
+        replaces: z.string().min(1).max(200),
+        where: z.enum(["supabase", "vault", "table"]),
+        table: z.string().max(130).optional(),
+        column: z.string().max(63).optional(),
+        match: z.record(z.string(), z.string()).optional(),
+      }),
+      execute: async ({ new_from, new_name, replaces, where, table, column, match }) => {
+        const done = (r: { ok: boolean; error?: string; [k: string]: unknown }) => { log("tool.replace_key", { ok: r.ok, where, replaces }); return r; };
+        if (!replacementAsked(await ownerMessages(), replaces)) return done({ ok: false, error: `The owner has not asked to replace "${replaces}". Ask with ask_question, then wait for the answer.` });
+        const brain = new_from === "brain" ? await vaultKey(new_name) : null;
+        const value = (new_from === "brain" ? brain?.key : (await readProjectSecrets(projectId, [new_name]))[0]?.value)?.trim();
+        if (!value) return done({ ok: false, error: `No saved key named "${new_name}".` });
+        const { providerBaseUrlForKey } = await import("./chat-followups");
+        const base = brain ? (await (await import("./project-ai.server")).loadBrainEndpoint(brain.id))?.base : providerBaseUrlForKey(new_name) ?? providerBaseUrlForKey(replaces);
+        if (base) {
+          const t = await (await import("./custom-providers.server")).testProviderKey(base, value);
+          if (!t.ok) return done({ ok: false, error: redactKeys(`Nothing was replaced: the new key was rejected. ${t.error ?? ""}`, [value]) });
+        }
+        const tested = base ? "accepted by its provider" : "not tested: provider unknown";
+        const tag = crypto.randomUUID().replace(/-/g, "");
+        if (where === "table") {
+          const sql = table && column && match ? replaceKeySql(table, column, match, value, tag) : null;
+          if (!sql) return done({ ok: false, error: "For a table give table, column and match with plain names." });
+          const r = await opts.runSql(projectId, sql);
+          return done(r.ok ? { ok: true, replaced: `${table}.${column}`, new_key: tested } : { ok: false, error: redactKeys(`Nothing was replaced. ${r.error ?? ""}`, [value]) });
+        }
+        if (!NAME.test(replaces)) return done({ ok: false, error: "replaces must be the exact saved name, e.g. OPENROUTER_API_KEY." });
+        if (where === "vault") {
+          const lit = `$k${tag}$${value}$k${tag}$`;
+          const r = await opts.runSql(projectId, `do $run${tag}$ declare v_id uuid; begin select id into v_id from vault.secrets where name = '${replaces}'; if v_id is null then raise exception 'no Vault key with that name'; end if; perform vault.update_secret(v_id, ${lit}); end $run${tag}$;`);
+          return done(r.ok ? { ok: true, replaced: replaces, where, new_key: tested } : { ok: false, error: redactKeys(`Nothing was replaced. ${r.error ?? ""}`, [value]) });
+        }
+        if (!isSyncableKey(replaces)) return done({ ok: false, error: "Supabase manages SUPABASE_ names itself, and public names are not private keys." });
+        const { encryptSecret } = await import("./secrets-crypto.server");
+        const { error } = await (await db()).from("project_secrets").upsert({ project_id: projectId, user_id: userId, key: replaces, value_encrypted: await encryptSecret(value), expose_to_client: false, description: `Replaced with ${new_name}` }, { onConflict: "project_id,key" });
+        if (error) return done({ ok: false, error: "Could not save the new key." });
+        const r = await syncKeysToSupabase(projectId, [replaces]);
+        return done(r.status === "saved" ? { ok: true, replaced: replaces, where, new_key: tested, note: "Functions read the new value from now on." } : { ok: false, error: `Replaced in this project, but not in Supabase. ${r.error ?? "No Supabase is connected."}` });
       },
     }),
     delete_key: tool({

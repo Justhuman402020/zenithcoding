@@ -133,6 +133,8 @@
 
 - [x] Repair build-start recovery failures: private attachment references and idempotent save retries; 20 regression tests and build OK. Real 4.7 MB recovery reduced to 10 KB with four readable private images; owner browser preflight saves recovery and arms the timer, then stops before inference. Test jobs/assets removed. No paid model call or full build attempted; not published.
 
-- [ ] Build/Image agents: delete keys when the owner asks, copy keys without seeing them, put Supabase functions live, and send pasted keys straight into the project's Supabase.
-- [ ] Test the Okooo agent (latest project) for a real reply with the owner's saved OpenRouter key.
-- [ ] Attach 50 images at once and make sure the agent receives all 50 (requested earlier, stopped by credits).
+- [x] Build/Image agents: delete keys when the owner asks, copy keys without seeing them, put Supabase functions live, and send pasted keys straight into the project's Supabase.
+- [ ] Okooo real reply: chat function repaired and live, but OpenRouter rejects the saved key. Waits on the owner pasting a real OpenRouter key (tap the model name in the chat).
+- [x] Attach 50 images at once: all 50 leave the phone, are stored privately and described one by one (5 reader calls). Live paid reading not run.
+- [x] Okooo app: tapping the model name in the chat header lists every model of the agent's provider; saving one powers the chat at once.
+- [x] Build/Image agents: replace any key in the project's Supabase (function secret, Vault or a table) with another key when the owner asks, tested first.

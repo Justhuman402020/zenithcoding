@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { deletionAsked, functionBundle, functionEnvNames, isSyncableKey, keyHostAllowed, redactKeys } from "./key-policy";
+import { deletionAsked, functionBundle, functionEnvNames, isSyncableKey, keyHostAllowed, redactKeys, replaceKeySql, replacementAsked } from "./key-policy";
 import { completionGate, actionDoneInStep } from "./completion-gate";
 import { cardKind, plainOptions, secretRequestOptions } from "./agent-collab";
 import { detectPastedApiKey, pastedKeyIsCertain } from "./chat-followups";
@@ -24,6 +24,20 @@ describe("deleting keys", () => {
     expect(deletionAsked(["delete my nvidia key"], "Nvidia 1", true)).toBe(false);
     expect(deletionAsked(["delete Nvidia 1"], "Nvidia 1", true)).toBe(true);
   });
+});
+
+it("replaces a key only when the owner asked for that key", () => {
+  expect(replacementAsked(["replace the open router key in supabase with my new one"], "OPENROUTER_API_KEY")).toBe(true);
+  expect(replacementAsked(["replace the open router key"], "GROQ_API_KEY")).toBe(false);
+  expect(replacementAsked(["don't change my openrouter key"], "OPENROUTER_API_KEY")).toBe(false);
+});
+
+it("swaps exactly one table row and refuses unsafe names", () => {
+  const sql = replaceKeySql("wizard_api_keys", "key_value", { provider: "openrouter" }, "it's'; drop table x", "abcdef1234")!;
+  expect(sql).toContain('update "public"."wizard_api_keys" set "key_value" = $kabcdef1234$it\'s\'; drop table x$kabcdef1234$ where "provider"::text');
+  expect(sql).toContain("n <> 1");
+  expect(replaceKeySql('a"; drop table b', "c", { d: "e" }, "v", "abcdef1234")).toBeNull();
+  expect(replaceKeySql("a", "c", {}, "v", "abcdef1234")).toBeNull();
 });
 
 it("hides saved values and key shapes from the model", () => {
