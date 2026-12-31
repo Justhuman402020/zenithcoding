@@ -21,3 +21,7 @@ export function shouldRetrySameModel(error: string | null, timedOut: boolean, re
   if (/\b(401|402|403|404)\b|invalid api key|unauthori[sz]ed|insufficient|credits/i.test(e)) return false;
   return /sent nothing|timed? ?out|\b(429|5\d\d)\b|rate.?limit|overloaded|network|fetch failed|socket|ECONN|terminated|stream|returned nothing/i.test(e);
 }
+
+/** A build reply cut off by its length limit is unfinished work: the server carries on instead of calling it done. */
+export const ranOutOfRoom = (finishReason: string | undefined, needsFileChange: boolean, planMode: boolean) =>
+  finishReason === "length" && needsFileChange && !planMode;

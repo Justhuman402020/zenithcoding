@@ -30,3 +30,10 @@ describe("screen-off build recovery", () => {
     expect(saved["cookie"]).toBeUndefined();
   });
 });
+it("carries on a build whose reply ran out of room, but not a plan or an answer", async () => {
+  const { ranOutOfRoom } = await import("../src/lib/build-recovery");
+  expect(ranOutOfRoom("length", true, false)).toBe(true);
+  expect(ranOutOfRoom("stop", true, false)).toBe(false);
+  expect(ranOutOfRoom("length", true, true)).toBe(false);
+  expect(ranOutOfRoom("length", false, false)).toBe(false);
+});

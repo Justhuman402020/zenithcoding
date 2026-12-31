@@ -8,7 +8,7 @@ import { createStallTracker, STALL_NOTE } from "@/lib/agent-tools-policy";
 import { consumeStream, convertToModelMessages, createUIMessageStream, createUIMessageStreamResponse, streamText, stepCountIs, tool, type UIMessage } from "ai";
 import { z } from "zod";
 import { createClient } from "@supabase/supabase-js";
-import { recoveryHeaders } from "@/lib/build-recovery";
+import { ranOutOfRoom, recoveryHeaders } from "@/lib/build-recovery";
 import { readAllProjectFiles } from "@/lib/project-files";
 import { debit, ensureWelcomeGrant, hasUnlimitedCredits } from "@/lib/credits.server";
 import { createTrace } from "@/lib/trace.server";
@@ -1360,7 +1360,8 @@ export const Route = createFileRoute("/api/public/chat")({
             if (success && (stepNo > 0 || replyTexts.length)) {
               // Only a natural finish counts. The 40-step limit and the
               // repeated-call guard mean the work is not done yet.
-              const hitLimit = loopHit || attemptStepCount >= STEP_LIMIT;
+              const outOfRoom = ranOutOfRoom(finalReason, needsFileChange, planMode);
+              const hitLimit = loopHit || outOfRoom || attemptStepCount >= STEP_LIMIT;
               if (!hitLimit) {
                 stoppedEarly = false;
                 // "Is it really done?" check before calling it Finished.
@@ -1386,13 +1387,9 @@ export const Route = createFileRoute("/api/public/chat")({
                     if (gateRetries < MAX_GATE_RETRIES && !lookOnlyHit) {
                       gateRetries += 1;
                       if (attemptSteps.length) carried = [...carried, ...attemptSteps];
-                      // The whole reply went on thinking, so nothing was left to write files with.
-                      // Asking again at the same effort only repeats it.
-                      const ranOut = finalReason === "length";
-                      if (ranOut && effortNow !== "auto") effortNow = "low";
-                      carried.push({ role: "user", content: ranOut ? `${gate.nudge}\n\nYour last reply reached its length limit while you were still thinking, before you wrote anything. You have already read the files. Think briefly and start now: change ONE file with edit_file or write_file in your next step, then the next file in the step after. Keep each step small.` : gate.nudge });
+                      carried.push({ role: "user", content: gate.nudge });
                       recentCalls.length = 0;
-                      setProgress(ranOut ? `It used its whole reply thinking and wrote no file · trying again with shorter thinking (${gateRetries}/${MAX_GATE_RETRIES})` : `Check: ${gate.reason} · sending it back to finish (${gateRetries}/${MAX_GATE_RETRIES})`);
+                      setProgress(`Check: ${gate.reason} · sending it back to finish (${gateRetries}/${MAX_GATE_RETRIES})`);
                       finished = false;
                       finalReason = undefined;
                       attempt -= 1;
@@ -1466,14 +1463,16 @@ export const Route = createFileRoute("/api/public/chat")({
                 break;
               }
               stoppedEarly = true;
-              stopCause = loopHit ? "repeated-tool-call guard" : `${STEP_LIMIT}-step limit`;
+              stopCause = loopHit ? "repeated-tool-call guard" : outOfRoom ? "reply length limit" : `${STEP_LIMIT}-step limit`;
               trace.log("round.limit", { detail: { round: rounds, cause: stopCause, steps: stepNo } });
               if (rounds >= MAX_ROUNDS || userStopped) break;
               if (attemptSteps.length) carried = [...carried, ...attemptSteps];
               carried.push({
                 role: "user",
-                content: `Continuation (round ${rounds + 1} of ${MAX_ROUNDS}): the previous round was cut off by the ${stopCause}, the task is NOT finished. Files already written (trust them): ${[...progressModel.files].slice(-20).join(", ") || "none"}. Do not repeat the same tool call with the same input. Do the remaining work of the original request, then stop with a short summary.`,
+                content: `Continuation (round ${rounds + 1} of ${MAX_ROUNDS}): the previous round was cut off by the ${stopCause}, the task is NOT finished. Files already written (trust them): ${[...progressModel.files].slice(-20).join(", ") || "none"}. Do not repeat the same tool call with the same input. Do the remaining work of the original request, then stop with a short summary.${outOfRoom ? " Your last reply reached its length limit, mostly from thinking. Think briefly and start writing now: change ONE file in each step with edit_file or write_file, and keep every step small." : ""}`,
               });
+              // Asking again at the same effort only runs out of room again.
+              if (outOfRoom && effortNow !== "auto") effortNow = "low";
               recentCalls.length = 0;
               rounds += 1;
               if (editorAuto) {
@@ -1488,7 +1487,7 @@ export const Route = createFileRoute("/api/public/chat")({
                 tried.add(`${next.ref.provider}:${next.ref.model}`);
                 writer?.write({ type: "message-metadata", messageMetadata: { model: `${next.ref.model.split("/").pop()} · ${next.ref.provider}`, keyPos: poolPositions.get(next.ref.provider) ?? null } });
               }
-              setProgress(`Round ${rounds} of ${MAX_ROUNDS} · continuing · ${progressModel.files.size} file(s) changed`);
+              setProgress(outOfRoom ? `The model ran out of room in that reply, so it is carrying on with shorter thinking (${rounds} of ${MAX_ROUNDS})` : `Round ${rounds} of ${MAX_ROUNDS} · continuing · ${progressModel.files.size} file(s) changed`);
               finalReason = undefined;
               continue;
             }
