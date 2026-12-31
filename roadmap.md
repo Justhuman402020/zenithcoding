@@ -143,4 +143,4 @@
 - [x] Recent project (Okooo) rejects a real API key: find the cause, fix the app, and stop the coding agent repeating it (a Claude key was sent to OpenRouter; one real reply confirmed)
 - [x] Okooo app: API key + Base URL boxes, models show as soon as the key is pasted
 - [x] Publish Wizard requested after the above
-- [ ] Study OpenBot, compare with the owner's Okooo/Wizard app, and plan every missing feature, colour and behaviour. After approval: send the plan to the project's build agent through Wizard.
+- [ ] OpenBot plan written (.lovable/plan.md), waiting on owner approval. Then open the project on autonomouswizardsystem.tech, save the plan there and send it to the build agent one part at a time, checking each part.
