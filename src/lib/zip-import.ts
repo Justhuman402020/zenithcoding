@@ -25,11 +25,11 @@ export async function unpackZip(file: File): Promise<{ files: ImportedProjectFil
 
   // Strip only a shared archive wrapper, never a real source/public folder.
   let strip = "";
-  while (rows.length && rows.every((row) => row.path.includes("/"))) {
+  while (rows.length && rows.every((row) => row.path.slice(strip.length).includes("/"))) {
     const first = rows[0];
     if (!first) break;
-    const top = first.path.split("/")[0] ?? "";
-    if (!top || !rows.every((row) => row.path.startsWith(`${top}/`))) break;
+    const top = first.path.slice(strip.length).split("/")[0] ?? "";
+    if (!top || !rows.every((row) => row.path.startsWith(`${strip}${top}/`))) break;
     if (/^(src|public|app|assets|components|pages|lib|static|node_modules|\.git)$/i.test(top)) break;
     strip += `${top}/`;
   }

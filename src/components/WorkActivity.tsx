@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import { AlertCircle, Check, ChevronDown, CircleStop, Loader2 } from "lucide-react";
 import { useWorkActivity } from "@/hooks/use-work-activity";
@@ -41,13 +41,35 @@ function NowLine({ text }: { text: string }) {
   );
 }
 
+/** Words appearing letter by letter as the model types them. */
+export function Typing({ text }: { text: string }) {
+  const [shown, setShown] = useState(text.length);
+  const last = useRef(text);
+  useEffect(() => {
+    // New words, not more of the same ones: start again from the first letter.
+    if (!text.startsWith(last.current.slice(0, 20))) setShown(0);
+    last.current = text;
+    const timer = window.setInterval(() => setShown((n) => {
+      if (n >= text.length) { window.clearInterval(timer); return n; }
+      return Math.min(text.length, n + Math.max(1, Math.ceil((text.length - n) / 20)));
+    }), 50);
+    return () => window.clearInterval(timer);
+  }, [text]);
+  return (
+    <div className="prose prose-invert mt-2 max-w-none break-words text-base text-foreground [overflow-wrap:anywhere]" aria-label="The agent is typing">
+      <ReactMarkdown>{`${text.slice(0, shown)}▍`}</ReactMarkdown>
+    </div>
+  );
+}
+
 /** Live, open list of everything the agent says and does. */
 export function LiveActivity({ traceId, jobId, now, hideNotes = false }: { traceId?: string | null | undefined; jobId?: string | undefined; now: string; hideNotes?: boolean }) {
-  const { items, failed } = useWorkActivity({ traceId, jobId, active: true });
+  const { items, typing, failed } = useWorkActivity({ traceId, jobId, active: true });
   const shown = hideNotes ? items.filter((i) => i.kind !== "note") : items;
   return (
     <div className="mt-3 border-t border-border pt-3">
       {shown.length > 0 && <ol className="space-y-2" aria-label="What the agent is doing">{shown.map((i) => <Line key={i.id} item={i} />)}</ol>}
+      {typing && !hideNotes && <Typing text={typing} />}
       {failed && <p className="mt-2 text-sm text-muted-foreground">Couldn't load the newest steps. Trying again…</p>}
       <NowLine text={now} />
     </div>
@@ -55,9 +77,10 @@ export function LiveActivity({ traceId, jobId, now, hideNotes = false }: { trace
 }
 
 /** The same list for a run that has ended, loaded when it is opened. */
-export function SavedActivity({ jobId, defaultOpen = false }: { jobId: string; defaultOpen?: boolean }) {
+export function SavedActivity({ jobId, defaultOpen = false, hideNotes = false }: { jobId: string; defaultOpen?: boolean; hideNotes?: boolean }) {
   const [open, setOpen] = useState(defaultOpen);
-  const { items, loaded, failed } = useWorkActivity({ jobId, active: false, enabled: open });
+  const { items: all, loaded, failed } = useWorkActivity({ jobId, active: false, enabled: open });
+  const items = hideNotes ? all.filter((i) => i.kind !== "note") : all;
   return (
     <div className="mt-2">
       <button type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="flex min-h-9 items-center gap-1 text-sm text-muted-foreground hover:text-foreground">

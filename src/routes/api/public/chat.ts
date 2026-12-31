@@ -313,7 +313,7 @@ export const Route = createFileRoute("/api/public/chat")({
           if (jobId) void supabaseAdmin.from("chat_jobs").update({ progress: text, updated_at: new Date().toISOString() }).eq("id", jobId).in("status", ["queued", "running"]).then(() => undefined, () => undefined);
         };
         // Save what's needed to restart this build on the server if the worker
-        if (jobId) await supabaseAdmin.from("chat_jobs").update({ trace_id: trace.traceId }).eq("id", jobId);
+        if (jobId) await supabaseAdmin.from("chat_jobs").update({ trace_id: trace.traceId, live_text: null }).eq("id", jobId);
         stage(isResume ? "Reading your request and project" : "Saving your request");
         // is cut off after the phone disconnects, then arm the restart check.
         if (jobId && !planMode) {
@@ -735,27 +735,28 @@ export const Route = createFileRoute("/api/public/chat")({
         const { createIntelTools } = await import("@/lib/intel-tools.server");
         const { loadIntelSettings } = await import("@/lib/intel-settings.server");
         const intelTools = createIntelTools({ projectId, userId, store, trace, settings: await loadIntelSettings(userId), keepAlive: () => alive.ping() });
+        const typecheck = (await import("@/lib/agent-tools.server")).createTypecheckRunner();
         const allTools = {
           ...createProjectFileTools(store, trace),
           check_build: tool({
-            description: "Run the link check Publish's bundler needs (missing files/exports) and then the real TypeScript compiler, with file:line errors. Run after editing React/Vite/TypeScript files; fix every error and run again before saying done.",
+            description: "Check that every import exists, then typecheck the whole project (TypeScript, JavaScript, scripts in HTML pages, backend functions), with file:line errors. Works for every project. Fix every error before saying done; the same check also runs by itself when you finish.",
             inputSchema: z.object({}),
             execute: async () => {
               const data = await readAllProjectFiles<{ path: string; content: string }>(supabaseAdmin, projectId);
-              const { checkProjectBuild, formatBuildIssues } = await import("@/lib/build-check");
-              const r = checkProjectBuild(data);
+              const { checkProjectBuild, formatBuildIssues, isBundledProject } = await import("@/lib/build-check");
+              const r = isBundledProject(data.map((f) => f.path)) ? checkProjectBuild(data) : { ok: true, checked: data.length, issues: [] };
               trace.log("tool.check_build", { status: r.ok ? "ok" : "error", detail: { issues: r.issues.length } });
               if (!r.ok) return { ok: false, report: formatBuildIssues(r) };
-              const { runTypecheck } = await import("@/lib/agent-tools.server");
-              const t = await withKeepAlive(() => alive.ping(), () => runTypecheck(data));
+              const t = await withKeepAlive(() => alive.ping(), () => typecheck(data));
               trace.log("tool.typecheck", { status: t.result ? (t.result.ok ? "ok" : "error") : "warn", detail: { issues: t.result?.issues.length ?? 0 } });
-              if (t.result && !t.result.ok) return { ok: false, report: formatBuildIssues(t.result).replace("Build check", "Type check") };
-              return { ok: true, report: `${formatBuildIssues(r)}\n${t.note}` };
+              if (t.result && !t.result.ok) return { ok: false, report: formatBuildIssues(t.result).replace("Build check", "Typecheck") };
+              // A check that could not run is said plainly, never counted as passed.
+              return { ok: t.ran, report: t.note };
             },
           }),
           ...intelTools.tools,
           ...createAgentTools({
-            projectId, origin: visualArgs.origin, trace, keepAlive: () => alive.ping(),
+            projectId, origin: visualArgs.origin, trace, typecheck, keepAlive: () => alive.ping(),
             browser: { session: browserSession, userId, jobId, goal: lastUserText.slice(0, 300), reader: browserReader },
           }),
           ...visualCheckTools(visualArgs, !!jobId),
@@ -784,7 +785,7 @@ export const Route = createFileRoute("/api/public/chat")({
               update_tasks: collabTools.update_tasks,
             } as unknown as typeof allTools)
           : allTools;
-        const { withActivity, noteActivity } = await import("@/lib/work-activity.server");
+        const { withActivity, noteActivity, noteText } = await import("@/lib/work-activity.server");
         const { actionLabel } = await import("@/lib/work-activity");
         const tools = withActivity(rawTools, trace, (label) => setNow(label));
 
@@ -909,6 +910,10 @@ export const Route = createFileRoute("/api/public/chat")({
         const timeline: string[] = [];
         timeline.push(`${new Date().toISOString().slice(11, 19)} UTC · Selected reasoning effort: ${requestedEffort}`);
         if (scrolltideDraftId) timeline.push(`${new Date().toISOString().slice(11, 19)} UTC · Approved Scrolltide template restored from saved draft`);
+        // The agent's words as it types them. They stay until the next words start, so the
+        // screen never goes blank between typing and the saved line.
+        let spoken = "";
+        let lastSpoken = "";
         // One save at a time, newest text wins, so an older step never overwrites a newer one.
         let savingNow = false;
         function setNow(text: string) {
@@ -916,10 +921,14 @@ export const Route = createFileRoute("/api/public/chat")({
           if (!jobId || savingNow) return;
           savingNow = true;
           void (async () => {
-            let saved: string | null = null;
-            while (saved !== progressText) {
-              saved = progressText;
-              await supabaseAdmin.from("chat_jobs").update({ progress: saved, steps_done: stepNo, files_changed: progressModel.files.size, updated_at: new Date().toISOString() }).eq("id", jobId).in("status", ["queued", "running"]).then(() => undefined, () => undefined);
+            let saved = "";
+            for (;;) {
+              const live = spoken ? noteText(stripThinking(spoken)) : lastSpoken;
+              const now = `${progressText}\n${live}`;
+              if (saved === now) break;
+              saved = now;
+              await supabaseAdmin.from("chat_jobs").update({ progress: progressText, live_text: live || null, steps_done: stepNo, files_changed: progressModel.files.size, updated_at: new Date().toISOString() }).eq("id", jobId).in("status", ["queued", "running"]).then(() => undefined, () => undefined);
+              await new Promise((r) => setTimeout(r, 500));
             }
             savingNow = false;
           })();
@@ -1052,6 +1061,7 @@ export const Route = createFileRoute("/api/public/chat")({
           let stopCause = "";
           let outOfKeys = false;
           let gateRetries = 0;
+          let effortNow = requestedEffort;
           let buildCheckRounds = 0;
           let incompleteReason: string | null = null;
           // Added under the agent's own answer; it must never take that answer's place.
@@ -1124,7 +1134,7 @@ export const Route = createFileRoute("/api/public/chat")({
               : undefined;
             const model = current.ref.provider === "build-openai"
               ? (await import("@ai-sdk/openai")).createOpenAI({ apiKey: current.apiKey, baseURL: current.baseURL }).responses(current.ref.model)
-              : createGroqProvider(current.apiKey, current.baseURL, ollamaFetch, requestedEffort)(current.ref.model);
+              : createGroqProvider(current.apiKey, current.baseURL, ollamaFetch, effortNow)(current.ref.model);
             trace.log("attempt.start", { detail: { attempt, provider: current.ref.provider, model: current.ref.model, carried: carried.length } });
 
             const callStarted = Date.now();
@@ -1132,8 +1142,12 @@ export const Route = createFileRoute("/api/public/chat")({
             const streamStartedAt = Date.now();
             const injected: { at: number; msg: any }[] = [];
             // The agent's own words are saved before the action they introduce.
-            let spoken = "";
-            const flushSpoken = () => { const text = stripThinking(spoken); spoken = ""; noteActivity(trace, text); };
+            const flushSpoken = () => {
+              const text = stripThinking(spoken);
+              spoken = "";
+              if (text) lastSpoken = noteText(text);
+              noteActivity(trace, text);
+            };
             const basePrepare = (opts: any): any => {
                 createPrepareStep(needsFileChange, trace)(opts);
                 const editNote = (lookOnlyAction(stepsWithoutEdit, needsFileChange) === "nudge" ? `\n\n${LOOK_ONLY_NOTE}` : "") + (stalled ? `\n\n${STALL_NOTE}` : "");
@@ -1154,14 +1168,14 @@ export const Route = createFileRoute("/api/public/chat")({
               };
             const result = streamText({
               model,
-              ...(current.ref.provider === "build-openai" && requestedEffort !== "auto" && effortSupported("openai", current.ref.model) ? { providerOptions: { openai: { reasoningEffort: requestedEffort } } } : {}),
+              ...(current.ref.provider === "build-openai" && effortNow !== "auto" && effortSupported("openai", current.ref.model) ? { providerOptions: { openai: { reasoningEffort: effortNow } } } : {}),
               system: systemPrompt,
               messages: [...baseMessages, ...trimCarried(carried)],
               tools,
               abortSignal: attemptAbort.signal,
               onChunk: ({ chunk }: any) => {
                 kick();
-                if (chunk?.type === "text-delta") { if (!spoken) setNow("Writing to you"); spoken += String(chunk.text ?? chunk.delta ?? ""); }
+                if (chunk?.type === "text-delta") { spoken += String(chunk.text ?? chunk.delta ?? ""); setNow("Typing"); }
                 else if (chunk?.type === "tool-input-start") { flushSpoken(); setNow(`Preparing: ${actionLabel(String(chunk.toolName ?? "tool")).toLowerCase()}`); }
                 else if (chunk?.type === "tool-call") flushSpoken();
                 if (firstTokenAt == null && (chunk?.type === "text-delta" || chunk?.type === "reasoning-delta" || chunk?.type === "tool-call")) firstTokenAt = Date.now();
@@ -1258,7 +1272,7 @@ export const Route = createFileRoute("/api/public/chat")({
                 finalReason = finishReason;
                 const costs = steps.map((step) => (step.providerMetadata as any)?.openrouter?.usage?.cost);
                 const orCost = costs.length > 0 && costs.every((cost) => typeof cost === "number" && Number.isFinite(cost)) ? costs.reduce((sum, cost) => sum + cost, 0) : undefined;
-                const measured = { inputTokens: usage?.inputTokens ?? null, outputTokens: usage?.outputTokens ?? null, reasoningTokens: usage?.outputTokenDetails?.reasoningTokens ?? null, effort: requestedEffort, ...(typeof orCost === "number" ? { costUsd: orCost, costSource: "provider" } : {}) };
+                const measured = { inputTokens: usage?.inputTokens ?? null, outputTokens: usage?.outputTokens ?? null, reasoningTokens: usage?.outputTokenDetails?.reasoningTokens ?? null, effort: effortNow, ...(typeof orCost === "number" ? { costUsd: orCost, costSource: "provider" } : {}) };
                 const summary = usageSummary(measured);
                 const stepIn = steps.reduce((n, st) => n + (st.usage?.inputTokens ?? 0), 0), stepOut = steps.reduce((n, st) => n + (st.usage?.outputTokens ?? 0), 0);
                 if (jobId) await supabaseAdmin.rpc("add_job_usage", { _job: jobId, _in: measured.inputTokens || stepIn, _out: measured.outputTokens || stepOut, _cost: typeof orCost === "number" ? orCost : 0 }).then(() => {}, () => {});
@@ -1372,9 +1386,13 @@ export const Route = createFileRoute("/api/public/chat")({
                     if (gateRetries < MAX_GATE_RETRIES && !lookOnlyHit) {
                       gateRetries += 1;
                       if (attemptSteps.length) carried = [...carried, ...attemptSteps];
-                      carried.push({ role: "user", content: gate.nudge });
+                      // The whole reply went on thinking, so nothing was left to write files with.
+                      // Asking again at the same effort only repeats it.
+                      const ranOut = finalReason === "length";
+                      if (ranOut && effortNow !== "auto") effortNow = "low";
+                      carried.push({ role: "user", content: ranOut ? `${gate.nudge}\n\nYour last reply reached its length limit while you were still thinking, before you wrote anything. You have already read the files. Think briefly and start now: change ONE file with edit_file or write_file in your next step, then the next file in the step after. Keep each step small.` : gate.nudge });
                       recentCalls.length = 0;
-                      setProgress(`Check: ${gate.reason} · sending it back to finish (${gateRetries}/${MAX_GATE_RETRIES})`);
+                      setProgress(ranOut ? `It used its whole reply thinking and wrote no file · trying again with shorter thinking (${gateRetries}/${MAX_GATE_RETRIES})` : `Check: ${gate.reason} · sending it back to finish (${gateRetries}/${MAX_GATE_RETRIES})`);
                       finished = false;
                       finalReason = undefined;
                       attempt -= 1;
@@ -1383,38 +1401,46 @@ export const Route = createFileRoute("/api/public/chat")({
                   } else {
                     incompleteReason = null;
                   }
-                  if (gate.ok && changedList.length) {
+                  // A restarted run no longer knows what it changed before, so it is always checked.
+                  if (gate.ok && (changedList.length || isResume)) {
                     const rows = await readAllProjectFiles<{ path: string; content: string }>(supabaseAdmin, projectId);
                     const { checkProjectBuild, formatBuildIssues, isBundledProject } = await import("@/lib/build-check");
-                    if (isBundledProject(rows.map((r) => r.path))) {
-                      let bc = checkProjectBuild(rows);
+                    const { canTypecheck } = await import("@/lib/typecheck-policy");
+                    const bundled = isBundledProject(rows.map((r) => r.path));
+                    if (bundled || canTypecheck(rows)) {
+                      let bc = bundled ? checkProjectBuild(rows) : { ok: true, checked: rows.length, issues: [] };
+                      let label = "Build check";
                       let typeNote = "";
                       if (bc.ok) {
-                        setProgress("Running the TypeScript check");
-                        const { runTypecheck } = await import("@/lib/agent-tools.server");
-                        const t = await runTypecheck(rows);
-                        trace.log("gate.typecheck", { status: t.result ? (t.result.ok ? "ok" : "error") : "warn", message: t.note.slice(0, 300) });
-                        if (t.result && !t.result.ok) bc = t.result;
-                        typeNote = t.note;
+                        label = "Typecheck";
+                        // Shown in the chat as its own step, with the result.
+                        const shown = withActivity({ typecheck: { execute: async () => {
+                          const t = await typecheck(rows);
+                          if (t.result && !t.result.ok) bc = t.result;
+                          typeNote = t.note;
+                          return { ok: t.ran && bc.ok, report: bc.ok ? t.note : formatBuildIssues(bc).replace("Build check", "Typecheck") };
+                        } } }, trace, (now) => setNow(now));
+                        await shown.typecheck.execute();
+                        if (!collabChecks.includes("typecheck")) collabChecks.push("typecheck");
+                        trace.log("gate.typecheck", { status: bc.ok ? (/passed/.test(typeNote) ? "ok" : "warn") : "error", message: bc.ok ? typeNote.slice(0, 600) : `${bc.issues.length} error(s) found, sending them back to be fixed` });
                       }
-                      const report = formatBuildIssues(bc);
-                      trace.log("gate.build_check", { status: bc.ok ? "ok" : "error", message: report.slice(0, 500) });
-                      setProgress(bc.ok ? "Build check passed" : `Build check: ${bc.issues.length} error(s)`);
+                      const report = formatBuildIssues(bc).replace("Build check", label);
+                      if (label === "Build check") trace.log("gate.build_check", { status: "error", message: report.slice(0, 500) });
                       if (!bc.ok) {
-                        incompleteReason = `Build check failed: ${bc.issues[0]?.file}:${bc.issues[0]?.line} ${bc.issues[0]?.message}`;
+                        incompleteReason = `${label} failed: ${bc.issues[0]?.file}:${bc.issues[0]?.line} ${bc.issues[0]?.message}`;
                         if (buildCheckRounds < 3) {
                           buildCheckRounds += 1;
                           if (attemptSteps.length) carried = [...carried, ...attemptSteps];
-                          carried.push({ role: "user", content: `${report}\nPublish will fail until these are fixed. Fix each error in the existing files (missing export, wrong import, or the type mistake named), then stop for another build check. Do not say done while it fails.` });
+                          carried.push({ role: "user", content: `${report}\nFix each error in the existing files, changing nothing else, then stop for another check. After changing a backend function, deploy it again. Do not say done while it fails.` });
                           recentCalls.length = 0;
                           finished = false;
                           finalReason = undefined;
                           attempt -= 1;
                           continue;
                         }
-                        replyTexts.push(`Not done: the build still fails after 3 repair rounds.\n${report}`);
+                        replyTexts.push(`Not done: the typecheck still fails after 3 repair rounds.\n${report}`);
                       } else {
-                        buildNote = `\n\n${typeNote ? `${report}\n${typeNote}` : report}`;
+                        buildNote = `\n\n${typeNote}`;
                       }
                     }
                   }
@@ -1573,9 +1599,10 @@ export const Route = createFileRoute("/api/public/chat")({
               : `Key #${pausedAtKey} paused: ${lastError ?? "error"}. Tap Retry or Approve next key.`;
           }
           const jobStats = {
-            outcome, steps_done: stepNo, files_changed: fileCount, rounds, trace_id: trace.traceId,
+            outcome, steps_done: stepNo, files_changed: fileCount, rounds, trace_id: trace.traceId, live_text: null,
             pool_run: false, pool_ledger: ledger.length ? ledger : null, paused_at_key: pausedAtKey,
           } as any;
+          const workLogBlock = () => `\n\n<!-- worklog -->\n${jobId ? `<!-- run:${jobId} -->\n` : ""}${timeline.slice(-200).map((t) => `- ${t}`).join("\n")}${progressModel.files.size ? `\n\nFiles changed:\n${[...progressModel.files].map((f) => `- \`${f}\``).join("\n")}` : ""}`;
           if (outcome === "finished") {
             let visualSummary = "";
             if (visualApproved && jobId) {
@@ -1586,8 +1613,9 @@ export const Route = createFileRoute("/api/public/chat")({
                 visualSummary = `\n\nVisual verification: could not verify. ${e instanceof Error ? e.message : "Check unavailable"}`;
               }
             }
+            // Everything it said stays in the chat, not only its last words.
             const finalText =
-              ((replyTexts[replyTexts.length - 1] ?? "").trim() || (truncated ? "" : `Finished: ${counts}.`)) + buildNote +
+              (replyTexts.join("\n\n").trim() || (truncated ? "" : `Finished: ${counts}.`)) + buildNote +
               (truncated ? "\n\n[[FORGE_CONTINUE]]" : "") + visualSummary;
             if (jobId) {
               await supabaseAdmin.from("chat_jobs").update({
@@ -1601,7 +1629,7 @@ export const Route = createFileRoute("/api/public/chat")({
             }
             lastFinalText = finalText;
             if (collabHolder.suggestions?.length) writer?.write({ type: "message-metadata", messageMetadata: { suggestions: collabHolder.suggestions } });
-            if (!planMode) await supabaseAdmin.from("chat_messages").insert({ project_id: projectId, user_id: userId, role: "assistant", suggestions: collabHolder.suggestions as any, content: finalText + `\n\n<!-- worklog -->\n${jobId ? `<!-- run:${jobId} -->\n` : ""}${timeline.slice(-200).map((t) => `- ${t}`).join("\n")}${progressModel.files.size ? `\n\nFiles changed:\n${[...progressModel.files].map((f) => `- \`${f}\``).join("\n")}` : ""}` });
+            if (!planMode) await supabaseAdmin.from("chat_messages").insert({ project_id: projectId, user_id: userId, role: "assistant", suggestions: collabHolder.suggestions as any, content: finalText + workLogBlock() });
             await saveProgress({
               status: truncated ? "unfinished" : "finished",
               lastRequest: lastUserText.slice(0, 600),
@@ -1631,6 +1659,8 @@ export const Route = createFileRoute("/api/public/chat")({
                 completed_at: new Date().toISOString(),
               }).eq("id", jobId).in("status", ["queued", "running"]);
             }
+            // What it said before it stopped stays in the chat after your next message too.
+            if (partial && !planMode) await supabaseAdmin.from("chat_messages").insert({ project_id: projectId, user_id: userId, role: "assistant", content: partial + workLogBlock() });
             await saveProgress({
               status: userStopped || outcome === "stopped_early" || outcome === "incomplete" ? "unfinished" : "failed",
               outcome,
@@ -1649,6 +1679,7 @@ export const Route = createFileRoute("/api/public/chat")({
               await supabaseAdmin.from("chat_jobs").update({ status: "running", progress: "Working on your next message", completed_at: null }).eq("id", jobId);
               carried.push({ role: "assistant", content: lastFinalText || "Done." }, { role: "user", content: next.content });
               replyTexts.length = 0;
+              lastSpoken = "";
               collabHolder.suggestions = null;
               trace.log("inbox.queued", { detail: { id: next.id } });
               return runJob(rawWriter);

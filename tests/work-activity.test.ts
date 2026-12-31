@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { actionTarget, buildActivity, type ActivityRow } from "../src/lib/work-activity";
+import { actionTarget, buildActivity, typingNow, type ActivityRow } from "../src/lib/work-activity";
 import { withActivity } from "../src/lib/work-activity.server";
 import { mergeSavedMessages } from "../src/lib/chat-history";
 import type { TraceLogger } from "../src/lib/trace.server";
@@ -47,5 +47,11 @@ describe("everything the agent does shows in the chat", () => {
     const msg = (id: string, text: string) => ({ id, role: "assistant", parts: [{ type: "text", text }] });
     const merged = mergeSavedMessages([msg("1", "I'm on it. You can turn your screen off."), msg("2", "Fixed it.")], []);
     expect(merged.map((m) => m.id)).toEqual(["2"]);
+  });
+  it("shows words while they are typed, and never twice or blank once saved", () => {
+    const old = buildActivity([row("agent.note", { message: "First." })], true);
+    expect(typingNow(old, "Now I'll fix")).toBe("Now I'll fix");
+    const saved = buildActivity([row("agent.note", { message: "First." }), row("agent.note", { message: "Now I'll fix it." })], true);
+    expect(typingNow(saved, "Now I'll fix")).toBe("");
   });
 });

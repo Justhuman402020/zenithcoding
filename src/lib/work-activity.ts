@@ -18,8 +18,8 @@ const LABELS: Record<string, [doing: string, done: string]> = {
   morph_edit: ["Editing", "Edited"],
   delete_file: ["Deleting", "Deleted"],
   search_code: ["Searching the code for", "Searched the code for"],
-  check_build: ["Checking the code for errors", "Checked the code for errors"],
-  typecheck: ["Checking the code for errors", "Checked the code for errors"],
+  check_build: ["Running the typecheck", "Ran the typecheck"],
+  typecheck: ["Running the typecheck", "Ran the typecheck"],
   run_tests: ["Running tests", "Ran tests"],
   browser: ["Testing in a real browser", "Tested in a real browser"],
   inspect_preview: ["Taking screenshots of the preview", "Checked screenshots of the preview"],
@@ -76,9 +76,16 @@ function statusText(r: ActivityRow): string | null {
     case "inbox.now": return "Read the message you just sent";
     case "inbox.queued": return "Started your next message";
     case "gate.check": return r.status === "ok" ? null : `Not finished yet: ${r.message ?? "more work is needed"}`;
-    case "gate.build_check": case "gate.typecheck": return r.status === "error" ? r.message : null;
+    case "gate.build_check": return r.status === "error" ? r.message : null;
     default: return r.message;
   }
+}
+
+/** The words being typed now, or "" once they are saved as a line of their own. */
+export function typingNow(items: ActivityItem[], live: string | null | undefined): string {
+  if (!live) return "";
+  const last = items.filter((i) => i.kind === "note").pop();
+  return last?.text.startsWith(live) ? "" : live;
 }
 
 /** Every note, action and check in order. A started action stays listed until its own result arrives. */

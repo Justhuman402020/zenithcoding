@@ -5,9 +5,12 @@ import { safeLogText } from "./work-log";
 
 const clean = (text: string, max: number) => safeLogText(redactKeys(text)).slice(0, max);
 
+/** The agent's words exactly as they are saved, so live and saved text can be matched. */
+export const noteText = (text: string) => clean(text.trim(), 20_000);
+
 /** Saves what the agent said, so its words show in the chat when the build runs on the server. */
 export function noteActivity(trace: TraceLogger, text: string) {
-  const message = clean(text.trim(), 6000);
+  const message = noteText(text);
   if (!message) return;
   trace.log("agent.note", { message });
   void trace.flush();

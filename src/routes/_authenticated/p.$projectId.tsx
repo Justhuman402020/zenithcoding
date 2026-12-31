@@ -2717,8 +2717,8 @@ function ProjectEditor() {
                         </Button>
                       </div>
                     </div>
-                    {/* These runs have no saved reply, so their steps are shown here. */}
-                    {kind !== "finished" && <SavedActivity key={latestJob.id} jobId={latestJob.id} defaultOpen />}
+                    {/* Its words are saved as a message above, unless the server was cut off mid-run. */}
+                    {kind !== "finished" && <SavedActivity key={latestJob.id} jobId={latestJob.id} defaultOpen hideNotes={kind !== "interrupted"} />}
                   </div>
                 );
               })()}

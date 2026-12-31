@@ -2,11 +2,12 @@
 // plus any tool calls the model asked for. Streaming keeps bytes flowing so tunnels never cut a long answer off.
 export type StreamToolCall = { id: string; name: string; arguments: string };
 
-export async function readChatStream(body: ReadableStream<Uint8Array>): Promise<{ text: string; complete: boolean; toolCalls: StreamToolCall[] }> {
+export async function readChatStream(body: ReadableStream<Uint8Array>, onText?: (text: string) => void): Promise<{ text: string; reasoning: string; complete: boolean; toolCalls: StreamToolCall[] }> {
   const reader = body.getReader();
   const decoder = new TextDecoder();
   let buffer = "";
   let text = "";
+  let reasoning = "";
   let complete = false;
   const calls: StreamToolCall[] = [];
   const handle = (line: string) => {
@@ -18,7 +19,9 @@ export async function readChatStream(body: ReadableStream<Uint8Array>): Promise<
       const json = JSON.parse(payload);
       const choice = json?.choices?.[0];
       const piece = choice?.delta?.content ?? choice?.message?.content;
-      if (typeof piece === "string") text += piece;
+      if (typeof piece === "string" && piece) { text += piece; onText?.(text); }
+      const thought = choice?.delta?.reasoning_content ?? choice?.delta?.reasoning ?? choice?.message?.reasoning_content ?? choice?.message?.reasoning;
+      if (typeof thought === "string") reasoning += thought;
       const tcs = choice?.delta?.tool_calls ?? choice?.message?.tool_calls;
       if (Array.isArray(tcs)) {
         tcs.forEach((tc: any, i: number) => {
@@ -49,5 +52,5 @@ export async function readChatStream(body: ReadableStream<Uint8Array>): Promise<
     // Connection dropped mid-answer: keep what arrived.
   }
   const toolCalls = calls.filter(Boolean).filter((c) => c.name).map((c, i) => ({ ...c, id: c.id || `call_${i}` }));
-  return { text, complete, toolCalls };
+  return { text, reasoning, complete, toolCalls };
 }

@@ -1,9 +1,8 @@
 // Pure rules for the agent's sandbox/search/web tools so they stay unit-testable.
-import type { BuildCheckIssue } from "./build-check";
 
 export type ProjectFile = { path: string; content: string };
 
-const TEXT_RE = /\.(tsx?|jsx?|mjs|cjs|json|css|scss|html|md|mdx|svg|txt|yml|yaml|toml|env\.example)$/i;
+const TEXT_RE = /\.([mc]?tsx?|jsx?|mjs|cjs|jsonc?|css|scss|html|md|mdx|svg|txt|yml|yaml|toml|env\.example)$/i;
 export const SANDBOX_MAX_BYTES = 4_000_000;
 
 /** Text source files worth sending to the sandbox (no lockfiles, no media, no huge files). */
@@ -22,23 +21,8 @@ export function selectSandboxFiles(rows: ProjectFile[]): ProjectFile[] {
   return out;
 }
 
-/** True when a real TypeScript check applies: a package.json plus TS source. */
-export function canTypecheck(paths: string[]): boolean {
-  return paths.includes("package.json") && paths.some((p) => /\.tsx?$/.test(p) && !p.endsWith(".d.ts") && !p.startsWith("node_modules/"));
-}
-
-/** Parses `tsc --pretty false` output into file:line issues. */
-export function parseTscOutput(text: string): BuildCheckIssue[] {
-  const issues: BuildCheckIssue[] = [];
-  for (const line of text.split("\n")) {
-    const m = /^(.+?)\((\d+),\d+\): error (TS\d+): (.+)$/.exec(line.trim());
-    if (m) issues.push({ file: m[1]!.replace(/^\.\//, ""), line: Number(m[2]), message: `${m[3]} ${m[4]}` });
-  }
-  return issues;
-}
-
 /** Python run inside the E2B sandbox: write files, install, then run the step. */
-export function sandboxScript(files: ProjectFile[], step: "typecheck" | "test" | "build", testFilter?: string): string {
+export function sandboxScript(files: ProjectFile[], step: "test" | "build", testFilter?: string): string {
   const b64 = btoa(unescape(encodeURIComponent(JSON.stringify(Object.fromEntries(files.map((f) => [f.path, f.content]))))));
   return `import base64, json, os, subprocess
 root = "/home/user/app"
@@ -58,14 +42,7 @@ result = {"install": code, "installTail": out[-1500:]}
 pkg = json.load(open(os.path.join(root, "package.json")))
 deps = {**pkg.get("dependencies", {}), **pkg.get("devDependencies", {})}
 step = ${JSON.stringify(step)}
-if step == "typecheck":
-    cfg = "tsconfig.app.json" if os.path.exists(os.path.join(root, "tsconfig.app.json")) else ("tsconfig.json" if os.path.exists(os.path.join(root, "tsconfig.json")) else "")
-    if not cfg:
-        json.dump({"compilerOptions": {"strict": False, "noEmit": True, "jsx": "react-jsx", "module": "esnext", "moduleResolution": "bundler", "target": "es2020", "skipLibCheck": True, "esModuleInterop": True, "allowJs": False, "baseUrl": ".", "paths": {"@/*": ["./src/*"]}}, "include": ["src"]}, open(os.path.join(root, "tsconfig.codehaven.json"), "w"))
-        cfg = "tsconfig.codehaven.json"
-    tsc = "npx --no-install tsc" if "typescript" in deps else "npx -y -p typescript@5 tsc"
-    code, out = run(tsc + " --noEmit --pretty false -p " + cfg, 150)
-elif step == "test":
+if step == "test":
     if "vitest" not in deps:
         code, out = 0, "NO_TEST_RUNNER"
     else:

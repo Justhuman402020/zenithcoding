@@ -10,17 +10,19 @@ function streamOf(chunks: string[]) {
 
 describe("readChatStream", () => {
   it("joins split SSE frames into the full answer", async () => {
+    const typed: string[] = [];
     const r = await readChatStream(streamOf([
       'data: {"choices":[{"delta":{"content":"Bar"}}]}\n\ndata: {"choi',
       'ces":[{"delta":{"content":"ber plan"}}]}\n\n',
       "data: [DONE]\n\n",
-    ]));
-    expect(r).toEqual({ text: "Barber plan", complete: true, toolCalls: [] });
+    ]), (text) => typed.push(text));
+    expect(typed).toEqual(["Bar", "Barber plan"]);
+    expect(r).toEqual({ text: "Barber plan", reasoning: "", complete: true, toolCalls: [] });
   });
 
   it("keeps partial text when the stream ends without finishing", async () => {
     const r = await readChatStream(streamOf(['data: {"choices":[{"delta":{"content":"Part"}}]}\n\n']));
-    expect(r).toEqual({ text: "Part", complete: false, toolCalls: [] });
+    expect(r).toEqual({ text: "Part", reasoning: "", complete: false, toolCalls: [] });
   });
 });
 

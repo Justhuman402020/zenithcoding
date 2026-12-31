@@ -500,6 +500,7 @@ export type Database = {
           created_at: string
           id: string
           initialized_at: string | null
+          live_text: string | null
           model: string | null
           ollama_key_id: string | null
           project_id: string | null
@@ -513,6 +514,7 @@ export type Database = {
           created_at?: string
           id?: string
           initialized_at?: string | null
+          live_text?: string | null
           model?: string | null
           ollama_key_id?: string | null
           project_id?: string | null
@@ -525,6 +527,7 @@ export type Database = {
           created_at?: string
           id?: string
           initialized_at?: string | null
+          live_text?: string | null
           model?: string | null
           ollama_key_id?: string | null
           project_id?: string | null
@@ -874,6 +877,7 @@ export type Database = {
           files_changed: number
           handoff: Json | null
           id: string
+          live_text: string | null
           outcome: string | null
           paused_at_key: number | null
           pool_ledger: Json | null
@@ -916,6 +920,7 @@ export type Database = {
           files_changed?: number
           handoff?: Json | null
           id?: string
+          live_text?: string | null
           outcome?: string | null
           paused_at_key?: number | null
           pool_ledger?: Json | null
@@ -957,6 +962,7 @@ export type Database = {
           files_changed?: number
           handoff?: Json | null
           id?: string
+          live_text?: string | null
           outcome?: string | null
           paused_at_key?: number | null
           pool_ledger?: Json | null

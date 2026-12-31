@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
-import { buildActivity, type ActivityRow } from "@/lib/work-activity";
+import { buildActivity, typingNow, type ActivityRow } from "@/lib/work-activity";
 
 const PAGE = 500;
 
@@ -8,10 +8,12 @@ const PAGE = 500;
 export function useWorkActivity(run: { jobId?: string | undefined; traceId?: string | null | undefined; active: boolean; enabled?: boolean }) {
   const { jobId, traceId, active, enabled = true } = run;
   const [rows, setRows] = useState<ActivityRow[]>([]);
+  const [live, setLive] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     setRows([]);
+    setLive(null);
     setLoaded(false);
     setFailed(false);
     if (!enabled || (!jobId && !traceId)) return;
@@ -24,10 +26,12 @@ export function useWorkActivity(run: { jobId?: string | undefined; traceId?: str
       if (busy) return;
       busy = true;
       try {
-        if (!trace && jobId) {
-          const { data, error } = await supabase.from("chat_jobs").select("trace_id").eq("id", jobId).maybeSingle();
+        let typed: string | null = null;
+        if (jobId && (active || !trace)) {
+          const { data, error } = await supabase.from("chat_jobs").select("trace_id,live_text").eq("id", jobId).maybeSingle();
           if (error) throw error;
-          trace = data?.trace_id ?? null;
+          trace ??= data?.trace_id ?? null;
+          typed = data?.live_text ?? null;
         }
         if (!trace) { if (!disposed && !active) setLoaded(true); return; }
         for (let offset = 0; ; ) {
@@ -45,6 +49,7 @@ export function useWorkActivity(run: { jobId?: string | undefined; traceId?: str
         const last = [...seen.values()].reduce((m, r) => (r.created_at > m ? r.created_at : m), "");
         if (last) since = new Date(Date.parse(last) - 10_000).toISOString();
         if (disposed) return;
+        setLive(typed);
         setRows((prev) => (prev.length === seen.size ? prev : [...seen.values()]));
         setLoaded(true);
         setFailed(false);
@@ -62,5 +67,5 @@ export function useWorkActivity(run: { jobId?: string | undefined; traceId?: str
     return () => { disposed = true; window.clearInterval(timer); document.removeEventListener("visibilitychange", wake); };
   }, [jobId, traceId, active, enabled]);
   const items = useMemo(() => buildActivity(rows, active), [rows, active]);
-  return { items, loaded, failed };
+  return { items, typing: active ? typingNow(items, live) : "", loaded, failed };
 }

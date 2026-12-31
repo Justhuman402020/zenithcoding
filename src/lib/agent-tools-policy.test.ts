@@ -1,16 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { canTypecheck, createStallTracker, isBlockedUrl, parseTscOutput, readSandboxResult, searchFiles, selectSandboxFiles } from "./agent-tools-policy";
+import { createStallTracker, isBlockedUrl, readSandboxResult, searchFiles, selectSandboxFiles } from "./agent-tools-policy";
 
 describe("agent tool rules", () => {
-  it("parses tsc errors into file:line issues", () => {
-    const out = "src/App.tsx(12,5): error TS2322: Type 'string' is not assignable to type 'number'.\nnoise\n";
-    expect(parseTscOutput(out)).toEqual([{ file: "src/App.tsx", line: 12, message: "TS2322 Type 'string' is not assignable to type 'number'." }]);
-  });
-  it("typechecks only projects with package.json and TS files", () => {
-    expect(canTypecheck(["package.json", "src/main.tsx"])).toBe(true);
-    expect(canTypecheck(["index.html", "src/main.tsx"])).toBe(false);
-    expect(canTypecheck(["package.json", "index.js"])).toBe(false);
-  });
   it("never sends lockfiles, media or path escapes to the sandbox", () => {
     const picked = selectSandboxFiles([
       { path: "src/a.ts", content: "x" }, { path: "bun.lockb", content: "x" },

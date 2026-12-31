@@ -16,6 +16,7 @@ type Job = Pick<
   | "prompt"
   | "status"
   | "progress"
+  | "live_text"
   | "error"
   | "outcome"
   | "steps_done"
@@ -120,7 +121,7 @@ export const getWorkDetails = createServerFn({ method: "POST" })
       let q = db
         .from("chat_jobs")
         .select(
-          "id,prompt,status,progress,error,outcome,steps_done,files_changed,created_at,completed_at,trace_id,work_started_at,work_paused_at,work_paused_ms",
+          "id,prompt,status,progress,live_text,error,outcome,steps_done,files_changed,created_at,completed_at,trace_id,work_started_at,work_paused_at,work_paused_ms",
         )
         .eq("project_id", data.projectId)
         .eq("user_id", context.userId);
@@ -191,6 +192,7 @@ export const getWorkDetails = createServerFn({ method: "POST" })
       title: safeLogText(job?.prompt ?? edit?.prompt ?? "Work log"),
       status: String(job?.status ?? edit?.status ?? (kind === "k" ? "queued" : "completed")),
       progress: safeLogText(job?.progress ?? ""),
+      typing: job?.live_text && !String(events.filter((t) => t.phase === "agent.note").pop()?.message ?? "").startsWith(job.live_text) ? job.live_text : "",
       error: safeLogText(job?.error ?? ""),
       startedAt: job?.work_started_at ?? null,
       clock: { status: job?.status ?? edit?.status, outcome: job?.outcome, work_started_at: job?.work_started_at, completed_at: job?.completed_at, work_paused_at: job?.work_paused_at, work_paused_ms: job?.work_paused_ms },

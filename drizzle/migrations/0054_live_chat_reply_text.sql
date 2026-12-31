@@ -1,0 +1,1 @@
+ALTER TABLE public.assistant_chats ADD COLUMN IF NOT EXISTS live_text text;

@@ -14,6 +14,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { NeuronLog } from "@/components/NeuronLog";
 import { ChatModelsPanel } from "@/components/ChatModelsPanel";
 import { WorkLogCard } from "@/components/WorkLogCard";
+import { Typing } from "@/components/WorkActivity";
 import { AttachedProjectPreview } from "@/components/AttachedProjectPreview";
 import { attachedPreviewProject } from "@/lib/project-preview";
 import { runClock, type RunClock } from "@/lib/run-clock";
@@ -26,7 +27,7 @@ import { getWorkspaceAI } from "@/lib/workspace.functions";
 import { applyPlatformBackend } from "@/lib/admin-supabase.functions";
 import { isEnvFile, redactEnv } from "@/lib/assistant-policy";
 import { canSendChat, chatMessageText, isChatImage, type ChatImage } from "@/lib/assistant-images";
-import { checkEdit, decideEdit, getChat, listChatProjects, listChats, listProjectFiles, retryImageWithOpenRouter, sendChatMessage, setupChat, stopEdit } from "@/lib/assistant.functions";
+import { checkEdit, decideEdit, getChat, listChatProjects, listChats, listProjectFiles, readLiveReply, retryImageWithOpenRouter, sendChatMessage, setupChat, stopEdit } from "@/lib/assistant.functions";
 
 export const Route = createFileRoute("/_authenticated/chats/$chatId")({
   head: () => ({ meta: [{ title: "Chat — Code Haven" }, { name: "description", content: "Chat with your Code Haven helper." }, { property: "og:title", content: "Chat — Code Haven" }, { property: "og:description", content: "Chat with your Code Haven helper." }, { property: "og:type", content: "website" }, { name: "twitter:card", content: "summary" }] }),
@@ -56,7 +57,7 @@ function ChatPage() {
     await reload(); setBusy(false); sendingRef.current = false;
   }
   const [liveLog, setLiveLog] = useState<Record<string, string[]>>({});
-  const [runStats, setRunStats] = useState<Record<string, { clock: RunClock; stepCount: number; fileCount: number }>>({});
+  const [runStats, setRunStats] = useState<Record<string, { jobId: string; traceId: string | null; clock: RunClock; stepCount: number; fileCount: number }>>({});
   const [data, setData] = useState<Data | null>(null);
   const [text, setText] = useState("");
   const [images, setImages] = useState<ChatImage[]>([]);
@@ -104,7 +105,7 @@ function ChatPage() {
         const r = await check({ data: { id: e.id } }).catch(() => null);
         if (r?.progress) { const value = r.progress; setProgress((p) => ({ ...p, [e.id]: value })); }
         if (r?.log?.length) setLiveLog((l) => ({ ...l, [e.id]: r.log }));
-        if (r && "clock" in r && r.clock) setRunStats((stats) => ({ ...stats, [e.id]: { clock: r.clock, stepCount: r.stepCount, fileCount: r.fileCount } }));
+        if (r && "clock" in r && r.clock) setRunStats((stats) => ({ ...stats, [e.id]: { jobId: r.jobId, traceId: r.traceId, clock: r.clock, stepCount: r.stepCount, fileCount: r.fileCount } }));
         if (r && r.status !== "running") {
           const msg = r.status === "done" ? "Finished ✅" : "Stopped — see why below";
           const alertOptions = { action: { label: "Open chat", onClick: () => openChatNotification(chatId) } };
@@ -116,6 +117,21 @@ function ChatPage() {
     }, 3000);
     return () => clearInterval(t);
   }, [running.map((e) => e.id).join(","), check, reload, chatId]);
+
+  // The model's words appear while it is still typing them.
+  const readLive = useServerFn(readLiveReply);
+  const [typing, setTyping] = useState("");
+  useEffect(() => {
+    setTyping("");
+    if (!busy) return;
+    let off = false, reading = false;
+    const t = setInterval(() => {
+      if (reading) return;
+      reading = true;
+      void readLive({ data: { id: chatId } }).then((r) => { if (!off && r.text) setTyping(r.text); }).catch(() => {}).finally(() => { reading = false; });
+    }, 700);
+    return () => { off = true; clearInterval(t); };
+  }, [busy, chatId, readLive]);
 
   async function sendNow(item: QueuedMessage) {
     const msg = chatMessageText(item.text, item.images, item.attachments.length);
@@ -288,10 +304,12 @@ function ChatPage() {
               {it.e.status === "done" && it.e.report?.handoff && <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-primary">Sent to the build screen.{it.e.project_id && <Button asChild size="sm" variant="outline"><Link to="/p/$projectId" params={{ projectId: it.e.project_id }}><Rocket className="h-4 w-4 mr-1" />Open build screen</Link></Button>}</div>}
               {it.e.status === "done" && !it.e.report?.handoff && <div className="mt-2 text-sm text-primary">Finished{workedTime(it.e.clock) ? ` in ${workedTime(it.e.clock)}` : ""} — summary below.</div>}
               {it.e.status === "failed" && <div className="mt-2 text-sm text-destructive">Stopped{workedTime(it.e.clock) ? ` after ${workedTime(it.e.clock)}` : ""} — see summary below.</div>}
-              {data.chat.projectId && !it.e.report?.handoff && ["running", "done", "failed"].includes(it.e.status) && <WorkLogCard projectId={data.chat.projectId} chatId={chatId} runId={`e-${it.e.id}`} title={it.e.prompt} running={it.e.status === "running"} progress={progress[it.e.id]} clock={runStats[it.e.id]?.clock ?? it.e.clock ?? undefined} stepCount={runStats[it.e.id]?.stepCount} fileCount={runStats[it.e.id]?.fileCount} log={(liveLog[it.e.id] ?? it.e.report?.log ?? []).join("\n")} />}
+              {data.chat.projectId && !it.e.report?.handoff && ["running", "done", "failed"].includes(it.e.status) && <WorkLogCard projectId={data.chat.projectId} chatId={chatId} runId={`e-${it.e.id}`} title={it.e.prompt} running={it.e.status === "running"} progress={progress[it.e.id]} clock={runStats[it.e.id]?.clock ?? it.e.clock ?? undefined} stepCount={runStats[it.e.id]?.stepCount} fileCount={runStats[it.e.id]?.fileCount} {...(it.e.status === "running" && runStats[it.e.id]?.jobId ? { live: { jobId: runStats[it.e.id]!.jobId, traceId: runStats[it.e.id]!.traceId } } : {})} log={(liveLog[it.e.id] ?? it.e.report?.log ?? []).join("\n")} />}
             </div>
           ))}
-          {busy && <div className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />Thinking…</div>}
+          {busy && (typing
+            ? <Typing text={typing} />
+            : <div className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />Thinking…</div>)}
         </div>
       </main>
       {showJumpDown && <button type="button" aria-label="Jump to latest message" onClick={jumpToLatest} className="shrink-0 self-center rounded-full border border-border bg-card px-3 py-1.5 text-xs">↓ Jump to latest</button>}

@@ -21,7 +21,7 @@ async function keyFor(ctx: Ctx, keyId: string) {
   return { base, apiKey: await decryptSecret(data.key_encrypted) };
 }
 
-type Look = { files: HelperFile[]; errors: HelperErrors; info?: HelperInfo };
+type Look = { files: HelperFile[]; errors: HelperErrors; info?: HelperInfo; onText?: (text: string) => void };
 
 /** Runs one read-only helper tool. */
 function lookTool(look: Look, name: string, args: string, maxChars?: number) {
@@ -58,7 +58,7 @@ async function ollamaChat(ctx: Ctx, keyId: string, model: string, messages: Arra
       if (res.status === 524) throw new Error("Your Ollama model took too long to start answering, even after 3 tries. Your laptop may be busy or asleep. Ask a shorter question, or pick a smaller model and try again");
       throw new Error(`Ollama said ${res.status}: ${text.slice(0, 300)}`);
     }
-    const { text, complete, toolCalls } = await readChatStream(res.body);
+    const { text, complete, toolCalls } = await readChatStream(res.body, look?.onText);
     if (withTools && look && toolCalls.length) {
       convo.push({ role: "assistant", content: text || "", tool_calls: toolCalls.map((c) => ({ id: c.id, type: "function", function: { name: c.name, arguments: c.arguments || "{}" } })) });
       for (const c of toolCalls) convo.push({ role: "tool", tool_call_id: c.id, content: lookTool(look, c.name, c.arguments, HELPER_TOOL_OUTPUT.ollama) });
@@ -97,6 +97,45 @@ async function helperChatInner(ctx: Ctx, keyId: string | null, model: string | n
   if (!ref) throw new Error("Select your OpenRouter model in Admin → AI Models");
   return openrouterChat(ref, messages, look);
 }
+
+/** Reads one answer as it is typed. A provider that ignores streaming still answers in one piece. */
+async function readReply(response: Response, onText?: (text: string) => void): Promise<{ msg: any; calls: any[] }> {
+  if (!response.body || /application\/json/i.test(response.headers.get("content-type") ?? "")) {
+    const json: any = await response.json();
+    const msg = json?.choices?.[0]?.message;
+    return { msg, calls: Array.isArray(msg?.tool_calls) ? msg.tool_calls : [] };
+  }
+  const { readChatStream } = await import("./sse-chat");
+  const { text, reasoning, complete, toolCalls } = await readChatStream(response.body, onText);
+  if (!text && !complete) throw new Error("The model stopped before answering. Please try again");
+  const content = complete ? text : `${text}\n\n_(The answer was cut off because the connection dropped.)_`;
+  return { msg: { content, reasoning }, calls: toolCalls.map((c) => ({ id: c.id, type: "function", function: { name: c.name, arguments: c.arguments || "{}" } })) };
+}
+
+/** Saves the words being typed so every screen can show them; one save at a time, newest wins. */
+function liveReply(db: any, chatId: string) {
+  let latest = "", saved = "", saving: Promise<void> | null = null, closed = false;
+  const save = async () => {
+    while (!closed && saved !== latest) {
+      saved = latest;
+      await db.from("assistant_chats").update({ live_text: saved }).eq("id", chatId).then(() => {}, () => {});
+      await new Promise((r) => setTimeout(r, 400));
+    }
+    saving = null;
+  };
+  return {
+    // Hand-over tags are instructions for the app, not words for the owner.
+    onText: (text: string) => { latest = text.replace(/<think>[\s\S]*?(<\/think>|$)/gi, "").replace(/<\/?(?:new-project|send-to-build)[^>]*>?/g, ""); saving ??= save(); },
+    close: async () => { closed = true; await saving; await db.from("assistant_chats").update({ live_text: null }).eq("id", chatId).then(() => {}, () => {}); },
+  };
+}
+
+export const readLiveReply = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
+  .inputValidator((d) => z.object({ id: z.string().uuid() }).parse(d))
+  .handler(async ({ data, context }) => {
+    const { data: chat } = await (context.supabase as any).from("assistant_chats").select("live_text").eq("id", data.id).eq("user_id", context.userId).maybeSingle();
+    return { text: String(chat?.live_text ?? "") };
+  });
 
 /** A saved Chosen model answers; no fallback to any other model. */
 async function chosenChat(ctx: Ctx, chosen: ChosenRef, messages: Array<{ role: string; content: any }>, look?: Look) {
@@ -175,15 +214,13 @@ async function registryChat(ctx: Ctx, ref: { provider: string; model: string }, 
   let useTools = !!look;
   for (let round = 0; ; round++) {
     const withTools = useTools && round < HELPER_TOOL_ROUNDS;
-    const response = await fetch(`${base}/chat/completions`, { method: "POST", headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" }, body: JSON.stringify({ model: ref.model, messages: convo, stream: false, max_tokens: 2000, ...(withTools ? { tools: HELPER_TOOLS } : {}) }) });
+    const response = await fetch(`${base}/chat/completions`, { method: "POST", headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" }, body: JSON.stringify({ model: ref.model, messages: convo, stream: true, max_tokens: 2000, ...(withTools ? { tools: HELPER_TOOLS } : {}) }) });
     if (!response.ok) {
       const text = await response.text().catch(() => "");
       if (withTools && (response.status === 400 || response.status === 404 || response.status === 422)) { useTools = false; continue; }
       throw new Error(providerFailure(response.status, text));
     }
-    const json: any = await response.json();
-    const msg = json?.choices?.[0]?.message;
-    const calls: any[] = Array.isArray(msg?.tool_calls) ? msg.tool_calls : [];
+    const { msg, calls } = await readReply(response, look?.onText);
     if (withTools && look && calls.length) {
       convo.push({ role: "assistant", content: msg?.content ?? "", tool_calls: calls });
       for (const c of calls) convo.push({ role: "tool", tool_call_id: c.id, content: lookTool(look, String(c.function?.name ?? ""), String(c.function?.arguments ?? "")) });
@@ -202,14 +239,12 @@ async function openrouterChat(ref: { provider: string; model: string }, messages
   let useTools = !!look;
   for (let round = 0; ; round++) {
     const withTools = useTools && round < HELPER_TOOL_ROUNDS;
-    const response = await fetch(`${provider.baseURL}/chat/completions`, { method: "POST", headers: { Authorization: `Bearer ${keys[ref.provider]}`, "Content-Type": "application/json" }, body: JSON.stringify({ model: ref.model, messages: convo, stream: false, max_tokens: 2000, ...(withTools ? { tools: HELPER_TOOLS } : {}) }) });
+    const response = await fetch(`${provider.baseURL}/chat/completions`, { method: "POST", headers: { Authorization: `Bearer ${keys[ref.provider]}`, "Content-Type": "application/json" }, body: JSON.stringify({ model: ref.model, messages: convo, stream: true, max_tokens: 2000, ...(withTools ? { tools: HELPER_TOOLS } : {}) }) });
     if (!response.ok) {
       if (withTools && (response.status === 400 || response.status === 404)) { useTools = false; continue; }
       throw new Error(`OpenRouter could not answer (${response.status})`);
     }
-    const json: any = await response.json();
-    const msg = json?.choices?.[0]?.message;
-    const calls: any[] = Array.isArray(msg?.tool_calls) ? msg.tool_calls : [];
+    const { msg, calls } = await readReply(response, look?.onText);
     if (withTools && look && calls.length) {
       convo.push({ role: "assistant", content: msg?.content ?? "", tool_calls: calls });
       for (const c of calls) convo.push({ role: "tool", tool_call_id: c.id, content: lookTool(look, String(c.function?.name ?? ""), String(c.function?.arguments ?? "")) });
@@ -478,6 +513,8 @@ async function answerChat(ctx: Ctx, chatId: string, chat: any, asked: AskedMessa
   const ctxText = await buildContext(ctx, chat.project_id, engine, look);
   const previous = ((history ?? []).reverse() as any[]).map((m) => ({ role: m.role === "assistant" ? "assistant" : "user", content: m.content }));
   const messages = [{ role: "system", content: ctxText }, ...previous, { role: "user", content: imageMessageContent(asked.content, asked.images) }];
+  const live = liveReply(db, chatId);
+  look.onText = live.onText;
   let reply: string;
   let failedRun = false;
   const askedAt = Date.now();
@@ -512,6 +549,7 @@ async function answerChat(ctx: Ctx, chatId: string, chat: any, asked: AskedMessa
   } else if (proposal?.kind === "handoff" && chat.project_id) {
     await db.from("assistant_edit_requests").insert({ chat_id: chatId, user_id: ctx.userId, project_id: chat.project_id, prompt: proposal.prompt, kind: "handoff", images: asked.images });
   }
+  await live.close();
   await db.from("assistant_chats").update({ updated_at: new Date().toISOString() }).eq("id", chatId);
 }
 
@@ -581,7 +619,7 @@ export const checkEdit = createServerFn({ method: "POST" }).middleware([requireS
       const { data: rows } = await (context.supabase as any).from("chat_traces").select("phase,status,message,detail,created_at")
         .eq("project_id", req.project_id).eq("trace_id", job.trace_id ?? "none").order("created_at", { ascending: false }).limit(40);
       const log = ((rows ?? []) as any[]).reverse().map((t) => liveLine(t)).filter(Boolean) as string[];
-      return { status: "running" as EditStatus, progress: job.progress ?? "Working…", log, clock: { status: job.status, outcome: job.outcome, work_started_at: job.work_started_at, work_paused_at: job.work_paused_at, work_paused_ms: job.work_paused_ms, completed_at: job.completed_at }, stepCount: Number(job.steps_done), fileCount: Number(job.files_changed) };
+      return { status: "running" as EditStatus, progress: job.progress ?? "Working…", jobId: String(job.id), traceId: job.trace_id as string | null, log, clock: { status: job.status, outcome: job.outcome, work_started_at: job.work_started_at, work_paused_at: job.work_paused_at, work_paused_ms: job.work_paused_ms, completed_at: job.completed_at }, stepCount: Number(job.steps_done), fileCount: Number(job.files_changed) };
     }
     const { data: trace } = job.trace_id ? await (context.supabase as any).from("chat_traces").select("phase,status,message").eq("trace_id", job.trace_id).order("seq").limit(200) : { data: [] };
     const log = ((trace ?? []) as any[]).map((t) => `${t.phase} [${t.status}] ${t.message ?? ""}`.trim());

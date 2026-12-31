@@ -27,9 +27,14 @@ export function AgentsInbox() {
       .on("postgres_changes", { event: "*", schema: "public", table: "agent_queue" }, refresh)
       .subscribe();
     const clock = window.setInterval(() => tick((n) => n + 1), 1000);
-    const slow = window.setInterval(refresh, 15000);
-    return () => { void supabase.removeChannel(channel); window.clearInterval(clock); window.clearInterval(slow); };
+    return () => { void supabase.removeChannel(channel); window.clearInterval(clock); };
   }, [load]);
+  // Close to live while an agent works, slow while nothing runs.
+  const busy = roster?.agents.some((a) => a.state === "working") ?? false;
+  useEffect(() => {
+    const timer = window.setInterval(() => void load().then(setRoster).catch(() => {}), busy ? 3000 : 15000);
+    return () => window.clearInterval(timer);
+  }, [load, busy]);
   if (!roster) return <p className="flex items-center gap-2 p-4 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Loading agents…</p>;
   const working = roster.agents.filter((a) => a.state === "working").length;
   const engines = [...new Set(roster.agents.map((a) => a.engine))];
@@ -61,6 +66,7 @@ export function AgentsInbox() {
         {a.job && a.project && <div className="space-y-1 text-xs text-muted-foreground">
           <p className="break-words"><Link to="/p/$projectId" params={{ projectId: a.project.id }} className="text-foreground underline">{a.project.name}</Link> · {a.job.prompt}</p>
           <p>{a.job.progress ?? "Working"} · {Math.floor(secs / 60)}m {secs % 60}s{a.job.steps ? ` · ${a.job.steps} steps` : ""}{a.job.files ? ` · ${a.job.files} files` : ""}{a.job.tokens ? ` · ${a.job.tokens.toLocaleString()} tokens` : ""}{a.job.costUsd ? ` · ${money(a.job.costUsd)}` : ""}</p>
+          {a.job.typing && <p className="whitespace-pre-wrap break-words text-sm text-foreground">{a.job.typing}</p>}
           <div className="flex gap-2">
             <Link to="/work/$projectId/$runId" params={{ projectId: a.project.id, runId: `j-${a.job.id}` }} search={{ chatId: undefined }} className="text-primary underline">Work log</Link>
             <Button size="sm" variant="outline" className="h-7" onClick={() => void stop({ data: { jobId: a.job!.id } }).then(() => toast.success("Stopped")).catch(() => toast.error("Could not stop"))}><Square className="h-3 w-3" /> Stop</Button>

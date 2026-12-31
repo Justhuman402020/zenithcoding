@@ -5,9 +5,10 @@ import { z } from "zod";
 import type { TraceLogger } from "./trace.server";
 import type { BuildCheckResult } from "./build-check";
 import {
-  canTypecheck, htmlToText, isBlockedUrl, parseTscOutput, readSandboxResult, sandboxScript,
+  htmlToText, isBlockedUrl, readSandboxResult, sandboxScript,
   searchFiles, selectSandboxFiles, type ProjectFile,
 } from "./agent-tools-policy";
+import { canTypecheck, planTypecheck, readTypecheckResult, summarizeTypecheck, typecheckScript } from "./typecheck-policy";
 import type { BrowserSession } from "./browser-session.server";
 import { readAllProjectFiles } from "./project-files";
 import type { ReaderRef } from "./browser-vision.server";
@@ -16,7 +17,7 @@ import {
   type BrowserShot, type BrowserStep, type BrowserTarget,
 } from "./browser-steps";
 
-async function sandbox(rows: ProjectFile[], step: "typecheck" | "test" | "build", filter?: string) {
+async function sandbox(rows: ProjectFile[], step: "test" | "build", filter?: string) {
   const { e2bRunCode } = await import("./integration-keys.server");
   const r = await e2bRunCode(sandboxScript(selectSandboxFiles(rows), step, filter), "python", { timeoutSec: 420, maxOut: 12_000 });
   if (!r.ok) return { ok: false as const, error: r.error };
@@ -27,19 +28,39 @@ async function sandbox(rows: ProjectFile[], step: "typecheck" | "test" | "build"
 
 export type TypecheckOutcome = { ran: boolean; note: string; result?: BuildCheckResult };
 
-/** Real `tsc --noEmit` on the project's own files after installing its packages. */
+/** Checks every kind of code in the project; tries once more when the sandbox itself fails. */
 export async function runTypecheck(rows: ProjectFile[]): Promise<TypecheckOutcome> {
-  if (!canTypecheck(rows.map((r) => r.path))) return { ran: false, note: "Type check skipped: no package.json with TypeScript files." };
-  try {
-    const r = await sandbox(rows, "typecheck");
-    if (!r.ok) return { ran: false, note: `Type check unavailable: ${r.error}` };
-    if (r.install !== 0) return { ran: false, note: `Type check unavailable: package install failed.\n${r.installTail.slice(-600)}` };
-    const issues = parseTscOutput(r.out);
-    if (r.code !== 0 && !issues.length) return { ran: false, note: `Type check could not finish:\n${r.out.slice(-600)}` };
-    return { ran: true, note: issues.length ? "" : "Type check passed.", result: { ok: !issues.length, checked: rows.length, issues } };
-  } catch (e) {
-    return { ran: false, note: `Type check unavailable: ${e instanceof Error ? e.message : "sandbox error"}` };
+  if (!canTypecheck(rows)) return { ran: false, note: "Nothing to typecheck: this project has no code files yet." };
+  const plan = planTypecheck(rows);
+  const checked = rows.filter((r) => /\.[mc]?[jt]sx?$/.test(r.path)).length + new Set(plan.js.filter((p) => /\.inline\.jsx?$/.test(p)).map((p) => p.replace(/\.\d+\.inline\.jsx?$/, ""))).size;
+  const { e2bRunCode } = await import("./integration-keys.server");
+  let reason = "";
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const r = await e2bRunCode(typecheckScript(rows), "python", { timeoutSec: 540, maxOut: 200_000 });
+      if (!r.ok) { reason = r.error; if (/not saved/.test(reason)) break; continue; }
+      const parts = readTypecheckResult(r.stdout);
+      if (parts) return summarizeTypecheck(parts, checked);
+      reason = `The check gave no result. ${r.stderr.slice(0, 300)}`;
+    } catch (e) {
+      reason = e instanceof Error ? e.message : "sandbox error";
+    }
   }
+  return { ran: false, note: `Typecheck could not run: ${reason}` };
+}
+
+/** One result per exact set of files, so a check the agent just ran is not paid for twice. */
+export function createTypecheckRunner() {
+  let last: { key: string; outcome: TypecheckOutcome } | null = null;
+  return async (rows: ProjectFile[]): Promise<TypecheckOutcome> => {
+    const text = rows.map((r) => `${r.path}\0${r.content}`).sort().join("\0");
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+    const key = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+    if (last?.key === key) return last.outcome;
+    const outcome = await runTypecheck(rows);
+    if (outcome.ran) last = { key, outcome };
+    return outcome;
+  };
 }
 
 async function projectRows(projectId: string): Promise<ProjectFile[]> {
@@ -84,7 +105,7 @@ async function saveBrowserShots(opts: { projectId: string; trace?: TraceLogger; 
   } as any);
 }
 
-export function createAgentTools(opts: { projectId: string; origin: string; trace?: TraceLogger; readOnly?: boolean; keepAlive?: () => void; browser?: AgentBrowserOptions }) {
+export function createAgentTools(opts: { projectId: string; origin: string; trace?: TraceLogger; readOnly?: boolean; keepAlive?: () => void; browser?: AgentBrowserOptions; typecheck?: typeof runTypecheck }) {
   const long = <T,>(run: () => Promise<T>) => withKeepAlive(opts.keepAlive ?? (() => {}), run);
   const log = (phase: string, detail: Record<string, unknown>) => opts.trace?.log(phase, { detail });
   const publishedUrl = async () => {
@@ -179,15 +200,15 @@ print("@@RESULT@@" + json.dumps(logs))`;
       },
     }),
     typecheck: tool({
-      description: "Run the real TypeScript compiler (tsc --noEmit) on the project after installing its packages. Returns file:line type errors. Takes 1-3 minutes; run once after your edits, fix everything, then run again.",
+      description: "Typecheck the whole project: TypeScript, plain JavaScript, scripts inside HTML pages, and backend functions. Missing check packages are installed for you. Returns file:line errors. It also runs by itself after every build.",
       inputSchema: z.object({}),
       execute: async () => {
         const rows = await projectRows(opts.projectId);
-        const t = await long(() => runTypecheck(rows));
+        const t = await long(() => (opts.typecheck ?? runTypecheck)(rows));
         log("tool.typecheck", { ran: t.ran, issues: t.result?.issues.length ?? 0 });
-        if (!t.result) return { ok: false, report: t.note };
+        if (!t.result || (!t.ran && t.result.ok)) return { ok: false, report: t.note };
         const { formatBuildIssues } = await import("./build-check");
-        return { ok: t.result.ok, report: t.result.ok ? t.note : formatBuildIssues(t.result).replace("Build check", "Type check") };
+        return { ok: t.result.ok, report: t.result.ok ? t.note : formatBuildIssues(t.result).replace("Build check", "Typecheck") };
       },
     }),
     run_tests: tool({
