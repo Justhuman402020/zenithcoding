@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { KeyRound, Loader2, CheckCircle2, ExternalLink, AlertTriangle } from "lucide-react";
 import { upsertProjectSecret, testProjectSecret } from "@/lib/project-secrets.functions";
@@ -11,6 +11,10 @@ type Props = {
   reason?: string | null;
   whereToGet?: string | null;
   initialValue?: string;
+  /** Save the given value at once, without another tap. */
+  autoSave?: boolean;
+  /** Show the paste box right away. */
+  startOpen?: boolean;
   onSaved?: (key: string) => void;
 };
 
@@ -25,13 +29,15 @@ type TestState = { status: "idle" | "testing" | "ok" | "failed"; message?: strin
  * Rendered inline in chat whenever the AI calls `request_secret`. It gives the
  * user the one thing they were missing: a safe place to paste the API key.
  */
-export function SecretRequestCard({ projectId, secretKey, reason, whereToGet, initialValue, onSaved }: Props) {
+export function SecretRequestCard({ projectId, secretKey, reason, whereToGet, initialValue, autoSave, startOpen, onSaved }: Props) {
   const [value, setValue] = useState(initialValue ?? "");
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [test, setTest] = useState<TestState>({ status: "idle" });
   const queryClient = useQueryClient();
-  const [ready, setReady] = useState(Boolean(initialValue));
+  const [ready, setReady] = useState(Boolean(initialValue) || Boolean(startOpen));
+  const [supabaseNote, setSupabaseNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const autoSaved = useRef<string | null>(null);
   useEffect(() => {
     if (ready || saved) return;
     const id = `${secretKey}-${Math.random()}`;
@@ -48,21 +54,35 @@ export function SecretRequestCard({ projectId, secretKey, reason, whereToGet, in
     if (initialValue) setValue(initialValue);
   }, [initialValue]);
 
-  async function save() {
-    if (!value.trim()) return;
+  useEffect(() => {
+    if (!autoSave || !initialValue || autoSaved.current === initialValue) return;
+    autoSaved.current = initialValue;
+    void save(initialValue);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoSave, initialValue]);
+
+  async function save(given = value) {
+    if (!given.trim() || saving) return;
     setSaving(true);
     try {
-      await upsertProjectSecret({
+      const result = await upsertProjectSecret({
         data: {
           projectId,
           key: secretKey,
-          value: value.trim(),
+          value: given.trim(),
           expose_to_client: false,
           description: reason ?? undefined,
         },
       });
       setSaved(true);
       setValue("");
+      const s = result.supabase;
+      setSupabaseNote(
+        s.status === "saved" ? { ok: true, text: "Also saved in this project's Supabase." }
+          : s.status === "not_connected" ? { ok: false, text: "Not in Supabase yet: none is connected to this project. It goes there when you connect one." }
+          : s.status === "failed" ? { ok: false, text: `Saved here, but not in Supabase. ${s.error ?? "It did not answer."}` }
+          : null,
+      );
       await queryClient.invalidateQueries({ queryKey: ["project-secrets", projectId] });
       onSaved?.(secretKey);
       toast.success(`${secretKey} saved securely`);
@@ -103,6 +123,12 @@ export function SecretRequestCard({ projectId, secretKey, reason, whereToGet, in
             {secretKey} is saved and encrypted. It stays saved after you refresh.
           </span>
         </div>
+        {supabaseNote && (
+          <div className={`flex items-start gap-2 text-xs ${supabaseNote.ok ? "text-primary" : "text-destructive"}`}>
+            {supabaseNote.ok ? <CheckCircle2 className="h-3.5 w-3.5 mt-0.5 shrink-0" /> : <AlertTriangle className="h-3.5 w-3.5 mt-0.5 shrink-0" />}
+            <span className="min-w-0 break-words">{supabaseNote.text}</span>
+          </div>
+        )}
         {test.status === "testing" && (
           <div className="flex items-center gap-2 text-xs text-muted-foreground">
             <Loader2 className="h-3.5 w-3.5 animate-spin" /> Testing the connection…
@@ -164,12 +190,20 @@ export function SecretRequestCard({ projectId, secretKey, reason, whereToGet, in
           autoComplete="off"
           value={value}
           onChange={(e) => setValue(e.target.value)}
+          onPaste={(e) => {
+            const text = e.clipboardData.getData("text").trim();
+            if (!text || value) return;
+            e.preventDefault();
+            setValue(text);
+            void save(text);
+          }}
+          aria-label={secretKey}
           placeholder={`Paste ${secretKey} here`}
-          className="flex-1 rounded-lg border border-border bg-background/60 px-3 py-2 text-sm outline-none focus:border-primary"
+          className="min-w-0 flex-1 rounded-lg border border-border bg-background/60 px-3 py-2 text-sm outline-none focus:border-primary"
         />
         <Button
           type="button"
-          onClick={save}
+          onClick={() => void save()}
           disabled={saving || !value.trim()}
           className="shrink-0"
         >
@@ -178,7 +212,7 @@ export function SecretRequestCard({ projectId, secretKey, reason, whereToGet, in
         </Button>
       </div>
       <p className="text-[11px] text-muted-foreground/70">
-        Stored encrypted in this project's Settings → Secrets. It is never shown in chat or in your code.
+        Paste it and it saves by itself: encrypted here and in this project's Supabase. It is never shown in chat, to the agent or in your code.
       </p>
     </div>
   );

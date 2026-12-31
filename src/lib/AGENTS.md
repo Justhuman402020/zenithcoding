@@ -37,3 +37,7 @@
 - Saved build-key reveal is an explicit POST through owner-only revealSavedBuildKey for OpenRouter, OpenAI, Claude, Grok/xAI, Perplexity and Kimi, with Cache-Control: no-store; model-list queries and agents never receive reveal access, and hiding clears the browser state.
 - Agent publishing: request_publish (agent-collab.server.ts) only writes an owner approval card; the browser's existing Publish flow runs after the tap, so server agents never set projects.published and Plan/chat tool lists omit it.
 - Pop-up surfaces (dialog, alert dialog, sheet, popover) cap their height to the screen and scroll in the shared ui component; never rely on each caller to add its own height limit, so tall content cannot become unreachable on phones.
+- Keys: agents handle saved keys by name only (key-tools.server.ts); values are copied server-side to the project's Supabase and scrubbed from tool output (key-policy.ts redactKeys), because a value in model context can leak. Deleting needs the owner's own recent words and re-reads Supabase before reporting success; a key goes only to its provider or an address the owner typed.
+- Key boxes are agent_questions rows (action "secret"), not stream tool parts, because server-run builds never stream tool parts to the screen.
+- Edge functions go live only through deploy_edge_function (multipart upload); the JSON Management tool cannot deploy, and a saved file alone changes nothing live.
+- Test an OpenRouter key against /api/v1/key, never /models, which answers any key.

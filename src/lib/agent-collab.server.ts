@@ -1,12 +1,21 @@
 // Agent tools for question cards, the project task list and next-step chips, plus the live inbox.
 import { tool } from "ai";
 import { z } from "zod";
-import { validateQuestion, dueNow, nextQueued, canRequestPublish, isPublishRequest, plainOptions, publishRequestOptions, type AgentMode, type InboxRow } from "./agent-collab";
+import { validateQuestion, dueNow, nextQueued, canRequestPublish, isPublishRequest, isSecretRequest, plainOptions, secretRequestOptions, publishRequestOptions, type AgentMode, type InboxRow } from "./agent-collab";
 import { pickNextSteps, type Suggestion } from "./next-steps";
 
 type Opts = { projectId: string; userId: string; jobId?: string | null; checks: string[]; holder: { suggestions: Suggestion[] | null }; mode?: AgentMode };
 
 async function db() { return (await import("@/integrations/supabase/client.server")).supabaseAdmin as any; }
+
+/** Shows a paste box for one key; asking again for the same key reuses the open box. */
+export async function showSecretCard(o: { projectId: string; userId: string; jobId?: string | null }, key: string, reason: string, where: string | null) {
+  const d = await db();
+  const { data: open } = await d.from("agent_questions").select("options").eq("project_id", o.projectId).eq("status", "open");
+  if ((open ?? []).some((r: any) => isSecretRequest(r.options) && r.options[0].label === key)) return true;
+  const { error } = await d.from("agent_questions").insert({ user_id: o.userId, project_id: o.projectId, job_id: o.jobId ?? null, header: "Key", question: `Paste your ${key}`, options: secretRequestOptions(key, reason, where), multi: false });
+  return !error;
+}
 
 export function createCollabTools(o: Opts) {
   return {

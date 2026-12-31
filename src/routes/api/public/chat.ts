@@ -1,7 +1,7 @@
 import { parseEffort, normalizeEfforts, effortSupported, usageSummary } from "@/lib/build-effort";
 import { shouldHandoff, emptyBaton, mergeBaton, batonNote } from "@/lib/neuron-budget";
 import { countCall as countCallSync, preflightAllowed, PREFLIGHT_MAX } from "@/lib/cf-pool-policy";
-import { changedPathsFromStep, completionGate, MAX_GATE_RETRIES, stripThinking, trimCarried } from "@/lib/completion-gate";
+import { actionDoneInStep, changedPathsFromStep, completionGate, MAX_GATE_RETRIES, stripThinking, trimCarried } from "@/lib/completion-gate";
 import { createFileRoute } from "@tanstack/react-router";
 import { lookOnlyAction, LOOK_ONLY_NOTE, LOOK_ONLY_STOP } from "@/lib/edit-budget-policy";
 import { createStallTracker, STALL_NOTE } from "@/lib/agent-tools-policy";
@@ -693,7 +693,7 @@ export const Route = createFileRoute("/api/public/chat")({
         const { withWorkEvidence } = await import("@/lib/work-log.server");
         const store = withWorkEvidence(createSupabaseFileStore(supabase, projectId, userId), trace);
         const { createIntegrationTools } = await import("@/lib/integration-tools.server");
-        const integrationTools = createIntegrationTools({ projectId, userId, projectName: proj.name, trace });
+        const integrationTools = createIntegrationTools({ projectId, userId, projectName: proj.name, trace, ownerText: lastUserText });
         const { createBrainZipTools, listBrainZips } = await import("@/lib/brain-zip.server");
         const { brainZipContext } = await import("@/lib/brain-zip");
         const brainZipTools = createBrainZipTools(supabase, projectId, store, trace);
@@ -760,7 +760,7 @@ export const Route = createFileRoute("/api/public/chat")({
           ...visualCheckTools(visualArgs, !!jobId),
           ...brainZipTools.readTools,
           copy_brain_zip_file: brainZipTools.copy_brain_zip_file,
-          ...createSecretTools(createSupabaseSecretStore(supabase, projectId), trace),
+          ...createSecretTools(createSupabaseSecretStore(supabase, projectId), trace, async (key, reason, where) => (await import("@/lib/agent-collab.server")).showSecretCard({ projectId, userId, jobId }, key, reason, where)),
           ...((/models\.github\.ai/i.test(pick.baseURL) ? {} : integrationTools) as typeof integrationTools),
         };
         const collabHolder: { suggestions: import("@/lib/next-steps").Suggestion[] | null } = { suggestions: null };
@@ -1031,6 +1031,7 @@ export const Route = createFileRoute("/api/public/chat")({
         let stopNote: string | null = null;
         const ledger: any[] = [];
         let lastFinalText = "";
+        let actionDone = false;
         const runJob = async (rawWriter?: { merge: (s: ReadableStream<any>) => void; write: (c: any) => void }) => {
           const writer = safeWriter(rawWriter);
           let finalReason: string | undefined;
@@ -1159,7 +1160,9 @@ export const Route = createFileRoute("/api/public/chat")({
                 // Only successful writes/edits/deletes count as changed files; reads don't.
                 const editedNow = changedPathsFromStep(step);
                 for (const p of editedNow) progressModel.files.add(p);
-                stepsWithoutEdit = editedNow.length ? 0 : stepsWithoutEdit + 1;
+                const acted = actionDoneInStep(step);
+                if (acted) actionDone = true;
+                stepsWithoutEdit = editedNow.length || acted ? 0 : stepsWithoutEdit + 1;
                 if (lookOnlyAction(stepsWithoutEdit, needsFileChange) === "stop") { lookOnlyHit = true; trace.log("budget.look_only_stop", { detail: { steps: stepsWithoutEdit } }); replyTexts.push(`I stopped after ${stepsWithoutEdit} steps of looking around without changing any file, so I don't keep running without progress. Tell me to continue, or give me the access or command I said is missing.`); }
                 let last = "";
                 for (const c of (step?.toolCalls ?? []) as any[]) {
@@ -1336,6 +1339,7 @@ export const Route = createFileRoute("/api/public/chat")({
                   const changedRows = changedResult.data;
                   const gate = completionGate({
                     needsFileChange,
+                    actionDone,
                     changed: changedList.map((p) => ({ path: p, content: (changedRows ?? []).find((r: any) => r.path === p)?.content ?? null })),
                     allPaths: pathRows.map((r) => r.path),
                     finalText: replyTexts[replyTexts.length - 1] ?? "",

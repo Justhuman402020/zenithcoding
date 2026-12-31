@@ -40,6 +40,10 @@ const RAW_KEY_PATTERNS: Array<[RegExp, string]> = [
   [/\bhf_[A-Za-z0-9]{20,}\b/, "HUGGINGFACE_API_KEY"],
   [/\bgh[pous]_[A-Za-z0-9]{20,}\b/, "GITHUB_TOKEN"],
   [/\b\d{8,12}:[A-Za-z0-9_-]{30,}\b/, "TELEGRAM_BOT_TOKEN"],
+  [/\bnvapi-[A-Za-z0-9\-_]{20,}/, "NVIDIA_API_KEY"],
+  [/\bpplx-[A-Za-z0-9]{20,}\b/, "PERPLEXITY_API_KEY"],
+  [/\bsbp_[A-Za-z0-9]{20,}\b/, "SUPABASE_ACCESS_TOKEN"],
+  [/\bsk-proj-[A-Za-z0-9\-_]{20,}/, "OPENAI_API_KEY"],
   [/\bsk-[A-Za-z0-9]{20,}\b/, "OPENAI_API_KEY"],
 ];
 
@@ -51,6 +55,9 @@ export function detectPastedApiKey(text: string): SecretIntent | null {
   }
   return null;
 }
+
+/** A bare "sk-" key could be OpenAI, DeepSeek or Kimi, so it waits for a tap instead of saving under a guessed name. */
+export function pastedKeyIsCertain(value: string) { return !/^sk-(?!or-|ant-|proj-)/.test(value); }
 
 /** Removes a pasted key from chat text so it is never sent to the model. */
 export function stripApiKey(text: string, value: string) {
@@ -68,6 +75,7 @@ export function providerBaseUrlForKey(key: string): string | null {
     CEREBRAS_API_KEY: "https://api.cerebras.ai/v1",
     OPENAI_API_KEY: "https://api.openai.com/v1",
     XAI_API_KEY: "https://api.x.ai/v1",
+    NVIDIA_API_KEY: "https://integrate.api.nvidia.com/v1",
   };
   return map[key] ?? null;
 }

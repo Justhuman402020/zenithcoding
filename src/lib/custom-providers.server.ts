@@ -172,5 +172,11 @@ const GITHUB_FALLBACK_MODELS = [
 
 /** Verifies a pasted credential by listing the models it can reach. */
 export async function testProviderKey(baseURL: string, apiKey: string) {
+  // OpenRouter lists its models to anyone, so only its key endpoint proves the key is real.
+  if (/^https:\/\/openrouter\.ai\//i.test(baseURL)) {
+    const res = await fetch("https://openrouter.ai/api/v1/key", { headers: { Authorization: `Bearer ${apiKey.trim().replace(/^Bearer\s+/i, "")}` }, signal: AbortSignal.timeout(15_000) }).catch(() => null);
+    if (!res) return { ok: false, error: "OpenRouter did not answer. Try again.", models: [] as string[] };
+    if (!res.ok) return { ok: false, error: "OpenRouter rejected this key. OpenRouter keys start with sk-or- and come from openrouter.ai/keys.", models: [] as string[] };
+  }
   return listModelIds(baseURL, apiKey);
 }

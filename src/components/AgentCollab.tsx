@@ -4,9 +4,10 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Globe, HelpCircle, Loader2, Pencil, Send, X, Zap } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SecretRequestCard } from "@/components/SecretRequestCard";
 import { answerQuestion, updateInbox } from "@/lib/agent-collab.functions";
 
-export type Q = { id: string; header: string; question: string; multi: boolean; kind?: "publish" | "question"; options: { label: string; description: string; in_use: boolean }[] };
+export type Q = { id: string; header: string; question: string; multi: boolean; kind?: "publish" | "secret" | "question"; options: { label: string; description: string; in_use: boolean; where?: string }[] };
 
 /** One agent question: tap an answer (or several), or type your own, then Send. */
 export function QuestionCard({ projectId, q, onAnswer }: { projectId: string; q: Q; onAnswer: (message: string) => void }) {
@@ -69,6 +70,27 @@ export function PublishRequestCard({ projectId, q, address, onPublish }: { proje
         <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void settle("no")}>{busy === "no" ? <Loader2 className="h-4 w-4 animate-spin" /> : null} Not now</Button>
         <Button size="sm" className="gap-1.5" disabled={!!busy} onClick={() => void settle("yes")}>{busy === "yes" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Globe className="h-3.5 w-3.5" />} Publish now</Button>
       </div>
+    </div>
+  );
+}
+
+/** The agent needs a key: paste it and it is saved at once, here and in the project's Supabase. */
+export function SecretCard({ projectId, q, onSaved }: { projectId: string; q: Q; onSaved: (key: string, message: string) => void }) {
+  const qc = useQueryClient();
+  const answer = useServerFn(answerQuestion);
+  const [busy, setBusy] = useState(false);
+  const settle = async (text: string) => (await answer({ data: { projectId, id: q.id, answer: text } })).ok;
+  const refresh = () => qc.invalidateQueries({ queryKey: ["agent-collab", projectId] });
+  return (
+    <div className="space-y-1.5" data-testid="secret-request-card">
+      <SecretRequestCard projectId={projectId} secretKey={q.options[0]?.label ?? "API_KEY"} reason={q.options[0]?.description} whereToGet={q.options[0]?.where || null} startOpen
+        onSaved={async (k) => {
+          if (!(await settle("Saved"))) return;
+          onSaved(k, `${k} is saved now. Continue the task from exactly where you stopped — do not restart finished work.`);
+          // Leave the result on screen long enough to read before the card closes.
+          setTimeout(() => void refresh(), 6000);
+        }} />
+      <Button size="sm" variant="ghost" className="w-full" disabled={busy} onClick={async () => { setBusy(true); try { await settle("Not now"); await refresh(); } finally { setBusy(false); } }}>Not now</Button>
     </div>
   );
 }

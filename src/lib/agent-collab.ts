@@ -23,6 +23,12 @@ export const PUBLISH_ACTION = "publish";
 export const publishRequestOptions = (reason: string) => [{ label: "Publish now", description: reason.trim().slice(0, 300), action: PUBLISH_ACTION }];
 export const isPublishRequest = (options: unknown) =>
   Array.isArray(options) && options.length === 1 && (options[0] as { action?: unknown } | null)?.action === PUBLISH_ACTION;
+/** A key box is saved on the card row too, so it still shows when the build runs on the server with the screen off. */
+export const SECRET_ACTION = "secret";
+export const secretRequestOptions = (key: string, reason: string, where?: string | null) => [{ label: key, description: reason.trim().slice(0, 300), action: SECRET_ACTION, ...(where ? { where: where.slice(0, 300) } : {}) }];
+export const isSecretRequest = (options: unknown) =>
+  Array.isArray(options) && options.length === 1 && (options[0] as { action?: unknown } | null)?.action === SECRET_ACTION;
+export const cardKind = (options: unknown): "publish" | "secret" | "question" => (isPublishRequest(options) ? "publish" : isSecretRequest(options) ? "secret" : "question");
 /** ask_question keeps only its own fields, so a model cannot forge a publish card. */
 export const plainOptions = (options: QOption[] | undefined) =>
   (options ?? []).map((o) => ({ label: o.label, ...(o.description ? { description: o.description } : {}), ...(o.in_use ? { in_use: true } : {}) }));

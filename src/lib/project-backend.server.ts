@@ -57,5 +57,7 @@ export async function testAndStoreBackend(a: { projectId: string; userId: string
     if (error) return "Could not save the details.";
   }
   await supabaseAdmin.from("projects").update({ backend_setup: "connected" }).eq("id", a.projectId);
+  // Keys saved before Supabase was connected go in now; ones already there are never replaced.
+  await (await import("./supabase-keys.server")).syncKeysToSupabase(a.projectId, undefined, true);
   return null;
 }

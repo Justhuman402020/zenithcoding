@@ -2,11 +2,15 @@
 import { tool } from "ai";
 import { z } from "zod";
 import type { TraceLogger } from "./trace.server";
+import { redactKeys } from "./key-policy";
+import { createKeyTools } from "./key-tools.server";
+import { projectSecret, secretValues, syncKeysToSupabase } from "./supabase-keys.server";
 import { e2bRunCode, neonCreateDatabase, tavilySearch, unsplashSearch } from "./integration-keys.server";
 
-export function createIntegrationTools(opts: { projectId: string; userId: string; projectName: string; trace?: TraceLogger }) {
+export function createIntegrationTools(opts: { projectId: string; userId: string; projectName: string; trace?: TraceLogger; ownerText?: string }) {
   const log = (phase: string, detail: Record<string, unknown>) => opts.trace?.log(phase, { detail });
   return {
+    ...createKeyTools({ projectId: opts.projectId, userId: opts.userId, ownerText: opts.ownerText, log, isAdmin, runSql: runProjectSql }),
     web_search: tool({
       description: "Search the web and documentation (Tavily). Use for up-to-date library docs, APIs, or facts.",
       inputSchema: z.object({ query: z.string().min(2), maxResults: z.number().int().min(1).max(10).optional() }),
@@ -66,24 +70,32 @@ export function createIntegrationTools(opts: { projectId: string; userId: string
       execute: async ({ sql }) => {
         if (touchesSavedKeys(sql)) {
           log("tool.execute_sql", { ok: false, blocked: "saved_keys" });
-          return { ok: false, error: "Blocked: agents can't delete, drop, empty or change saved key tables." };
+          return { ok: false, error: "Blocked: saved key tables can't be changed with SQL. Use delete_key for a key the owner asked you to delete, or copy_key to copy one." };
         }
-        const r = await runProjectSql(opts.projectId, sql);
+        const raw = await runProjectSql(opts.projectId, sql);
+        // Rows can hold saved keys; the model never reads them.
+        const r = JSON.parse(redactKeys(JSON.stringify(raw), await secretValues(opts.projectId))) as typeof raw;
         log("tool.execute_sql", { ok: r.ok });
         return r;
       },
     }),
     supabase_manage: tool({
       description:
-        "Manage this project's connected Supabase through the Supabase Management API with the owner's main key: auth settings (config/auth), database info, edge functions (functions), storage (storage/buckets), logs, branches and more. path is relative to /v1/projects/{ref}/, e.g. \"config/auth\"; scope account reaches the whole account. Everything is allowed except deleting a Supabase project. Use execute_sql for SQL. Key values are shown as [hidden].",
+        "Manage this project's connected Supabase through the Supabase Management API with the owner's main key: auth settings (config/auth), database info, edge functions (functions), storage (storage/buckets), logs, branches and more. path is relative to /v1/projects/{ref}/, e.g. \"config/auth\"; scope account reaches the whole account. Everything is allowed except deleting a Supabase project. Use execute_sql for SQL. Key values are shown as [hidden]. To delete keys use delete_key, to put a function live use deploy_edge_function, to copy keys use copy_key. When an endpoint takes a list instead of an object, put it in list_json.",
       inputSchema: z.object({
         method: z.enum(["GET", "POST", "PATCH", "PUT", "DELETE"]),
         path: z.string().min(1).max(300),
         body: z.record(z.string(), z.unknown()).optional(),
+        list_json: z.string().max(100000).optional().describe("A JSON list as text, only for endpoints whose body is a list"),
         scope: z.enum(["project", "account"]).optional().describe("project (default): path under /v1/projects/{ref}/. account: path under /v1/, e.g. organizations or projects."),
       }),
-      execute: async ({ method, path, body, scope }) => {
-        const r = await supabaseManage(opts.projectId, method, path, body, scope ?? "project");
+      execute: async ({ method, path, body, list_json, scope }) => {
+        let list: unknown[] | undefined;
+        if (list_json) {
+          try { const v = JSON.parse(list_json); if (Array.isArray(v)) list = v; } catch { /* answered below */ }
+          if (!list) return { ok: false, error: 'list_json must be a JSON list, like ["a","b"].' };
+        }
+        const r = await supabaseManage(opts.projectId, method, path, list ?? body, scope ?? "project");
         log("tool.supabase_manage", { ok: r.ok, method, path: path.split("?")[0] });
         return r;
       },
@@ -152,7 +164,7 @@ export function createIntegrationTools(opts: { projectId: string; userId: string
     }),
     attach_credential: tool({
       description:
-        "Copy a credential from the admin vault into this project's secrets under a given env name (e.g. VITE_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, GROQ_API_KEY). part chooses key, url or id.",
+        "Copy a credential from the admin vault into this project's secrets, and its Supabase function secrets, under a given env name (e.g. VITE_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, GROQ_API_KEY). part chooses key, url or id.",
       inputSchema: z.object({
         label: z.string().min(1),
         secretName: z.string().regex(/^[A-Z_][A-Z0-9_]*$/),
@@ -178,7 +190,9 @@ export function createIntegrationTools(opts: { projectId: string; userId: string
           { onConflict: "project_id,key" },
         );
         log("tool.attach_credential", { ok: !error, secretName });
-        return error ? { ok: false, error: error.message } : { ok: true, saved: secretName };
+        if (error) return { ok: false, error: error.message };
+        const synced = await syncKeysToSupabase(opts.projectId, [secretName]);
+        return { ok: true, saved: secretName, supabase: synced.status, ...(synced.error ? { supabase_error: synced.error } : {}) };
       },
     }),
     list_saved_credentials: tool({
@@ -265,27 +279,6 @@ async function isAdmin(userId: string) {
   return !!data;
 }
 
-async function projectSecret(projectId: string, keys: string[]) {
-  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-  const { decryptSecret } = await import("./secrets-crypto.server");
-  const { data } = await supabaseAdmin
-    .from("project_secrets")
-    .select("key, value_encrypted")
-    .eq("project_id", projectId)
-    .in("key", keys);
-  for (const k of keys) {
-    const row = (data ?? []).find((r) => r.key === k);
-    if (row) {
-      try {
-        return await decryptSecret(row.value_encrypted);
-      } catch {
-        /* skip */
-      }
-    }
-  }
-  return null;
-}
-
 /** Runs SQL via the Supabase Management API (access token) or an exec_sql RPC (service key). */
 export async function runProjectSql(projectId: string, sql: string) {
   const url = await projectSecret(projectId, ["SUPABASE_URL", "VITE_SUPABASE_URL"]);
@@ -367,10 +360,12 @@ export function manageBlocked(method: string, path: string, scope: "project" | "
   if (p.includes("..") || /^https?:/.test(p)) return "Give a path, like config/auth.";
   if (method === "DELETE" && scope === "project" && p === "") return "Deleting a Supabase project is not allowed.";
   if (method === "DELETE" && scope === "account" && /^projects\/[^/]+$/.test(p)) return "Deleting a Supabase project is not allowed.";
+  // Deleting keys goes through delete_key, which checks the owner asked for it.
+  if (method === "DELETE" && /(^|\/)(secrets|api-keys)(\/|$)/.test(p)) return "Use delete_key for a key the owner asked you to delete.";
   return null;
 }
 
-export async function supabaseManage(projectId: string, method: string, path: string, body?: Record<string, unknown>, scope: "project" | "account" = "project") {
+export async function supabaseManage(projectId: string, method: string, path: string, body?: Record<string, unknown> | unknown[], scope: "project" | "account" = "project") {
   const blocked = manageBlocked(method, path, scope);
   if (blocked) return { ok: false, error: blocked };
   const sa = await import("./supabase-account.server");
@@ -383,7 +378,7 @@ export async function supabaseManage(projectId: string, method: string, path: st
     if (!ref) return { ok: false, error: "No Supabase connected. Use list_supabase_projects then connect_supabase_project." };
     base += `/projects/${ref}`;
   } else if (method === "POST" && /^projects\/?$/.test(path.replace(/^\/+/, ""))) {
-    const orgId = String(body?.["organization_id"] ?? "");
+    const orgId = String((body as Record<string, unknown> | undefined)?.["organization_id"] ?? "");
     if (sa.freeLimitReached(await sa.listProjects(token), orgId)) return { ok: false, error: "That organization already has 2 active projects (the free limit). Ask the owner before anything that could cost money." };
   }
   const clean = path.replace(/^\/+/, "");
@@ -393,6 +388,7 @@ export async function supabaseManage(projectId: string, method: string, path: st
   }).catch((e) => e as Error);
   if (res instanceof Error) return { ok: false, error: "Supabase did not answer in time." };
   // Key values never enter the model's context; the agent can still create, rotate and use them through tools.
-  const text = (await res.text()).replace(/(eyJ[\w-]+\.[\w-]+\.[\w-]+|sb_secret_\w+|sb_publishable_\w+|sbp_\w+)/g, "[hidden]");
+  let text = redactKeys(await res.text(), await secretValues(projectId));
+  if (/(^|\/)secrets\/?($|\?)/.test(clean)) text = text.replace(/"value"\s*:\s*"[^"]*"/g, '"value":"[hidden]"');
   return res.ok ? { ok: true, result: text.slice(0, 6000) } : { ok: false, error: `${res.status}: ${text.slice(0, 500)}` };
 }

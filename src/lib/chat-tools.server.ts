@@ -343,7 +343,7 @@ export function createSupabaseSecretStore(supabase: SupabaseLike, projectId: str
  * fake placeholder. The chat UI turns a `needsInput` result into a secure
  * paste box; the value is saved encrypted in the project's secrets.
  */
-export function createSecretTools(store: SecretStore, trace?: TraceLogger) {
+export function createSecretTools(store: SecretStore, trace?: TraceLogger, showCard?: (key: string, reason: string, where: string | null) => Promise<boolean>) {
   return {
     list_secrets: tool({
       description:
@@ -357,20 +357,28 @@ export function createSecretTools(store: SecretStore, trace?: TraceLogger) {
     }),
     request_secret: tool({
       description:
-        "Ask the user for one detail (API key, token, URL) that the step you are about to do truly needs and that list_secrets shows is missing. Call once per needed detail, so the user sees exactly as many boxes as needed. Never call it just because the user mentioned a key, token or service, and never for details already saved. Use SCREAMING_SNAKE_CASE names like OPENAI_API_KEY.",
+        "Ask the user for one detail (API key, token, URL) that the step you are about to do truly needs and that list_secrets shows is missing. Call once per needed detail, so the user sees exactly as many boxes as needed. Never call it just because the user mentioned a key, token or service, and never for details already saved. When the owner wants to change a saved key, set replace. Use SCREAMING_SNAKE_CASE names like OPENAI_API_KEY.",
       inputSchema: z.object({
         key: z.string().describe("Secret name, e.g. OPENAI_API_KEY"),
         reason: z.string().describe("One plain-English sentence explaining what it is used for"),
         where_to_get: z.string().optional().describe("Where the user can find/create this key"),
+        replace: z.boolean().optional().describe("true when the owner wants to paste a new value over a saved key"),
       }),
-      execute: async ({ key, reason, where_to_get }) => {
+      execute: async ({ key, reason, where_to_get, replace }) => {
         const name = key.trim().toUpperCase().replace(/[^A-Z0-9_]/g, "_");
         const existing = await store.listKeys();
-        if (existing.includes(name)) {
+        if (existing.includes(name) && !replace) {
           trace?.log("tool.request_secret", { detail: { key: name, alreadySaved: true } });
           return { key: name, alreadySaved: true, needsInput: false, message: `${name} is already saved for this project.` };
         }
         trace?.log("tool.request_secret", { detail: { key: name, alreadySaved: false } });
+        if (showCard) {
+          if (!(await showCard(name, reason, where_to_get ?? null))) return { ok: false, key: name, alreadySaved: false, needsInput: false, error: "Could not show the paste box. Try once more." };
+          return {
+            ok: true, key: name, alreadySaved: false, needsInput: false, shown: true,
+            message: `A secure paste box for ${name} is now in the chat. The value goes straight into this project's saved keys and its connected Supabase (Deno.env.get("${name}")); you never see it. Build everything that doesn't need it, then say the box is waiting.`,
+          };
+        }
         return {
           key: name,
           alreadySaved: false,

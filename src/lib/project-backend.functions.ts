@@ -96,6 +96,7 @@ export const saveProjectBackend = createServerFn({ method: "POST" })
       if (error) throw new Error(error.message);
     }
     await supabaseAdmin.from("projects").update({ backend_setup: "connected" }).eq("id", data.projectId);
+    await (await import("./supabase-keys.server")).syncKeysToSupabase(data.projectId, undefined, true);
     return { ok: true };
   });
 
@@ -156,6 +157,7 @@ export const acceptSavedBackend = createServerFn({ method: "POST" })
     await supabaseAdmin.from("project_secrets").update({ tested_at: new Date().toISOString() }).eq("project_id", data.projectId)
       .in("key", ["VITE_SUPABASE_URL", "VITE_SUPABASE_ANON_KEY", "SUPABASE_SERVICE_ROLE_KEY"]);
     await supabaseAdmin.from("projects").update({ backend_setup: "connected" }).eq("id", data.projectId);
+    await (await import("./supabase-keys.server")).syncKeysToSupabase(data.projectId, undefined, true);
     return { ok: true, error: null };
   });
 

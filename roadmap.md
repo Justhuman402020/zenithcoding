@@ -132,3 +132,7 @@
 - [x] Add provider/model-name search with a search icon, clear/no-results states and reload persistence; retain full new Admin Brain imported catalogs and show saved providers even when discovery is unavailable. Twenty tests and signed-in phone/desktop checks passed; Brain scan/import/navigation exercised with mocked responses, no real AI/provider calls. Existing imports need a new scan/import to retain their fallback catalog.
 
 - [x] Repair build-start recovery failures: private attachment references and idempotent save retries; 20 regression tests and build OK. Real 4.7 MB recovery reduced to 10 KB with four readable private images; owner browser preflight saves recovery and arms the timer, then stops before inference. Test jobs/assets removed. No paid model call or full build attempted; not published.
+
+- [ ] Build/Image agents: delete keys when the owner asks, copy keys without seeing them, put Supabase functions live, and send pasted keys straight into the project's Supabase.
+- [ ] Test the Okooo agent (latest project) for a real reply with the owner's saved OpenRouter key.
+- [ ] Attach 50 images at once and make sure the agent receives all 50 (requested earlier, stopped by credits).

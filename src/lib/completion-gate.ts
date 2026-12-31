@@ -7,6 +7,12 @@ export type GateResult = { ok: true } | { ok: false; reason: string; nudge: stri
 /** Tools whose successful result means a file really changed. Reads never count. */
 export const CHANGE_TOOLS = new Set(["write_file", "edit_file", "patch_file", "delete_file"]);
 
+/** Finished work that leaves no file behind: a deleted key or a function put live must not be sent back as "nothing changed". */
+export const ACTION_TOOLS = new Set(["delete_key", "copy_key", "attach_credential", "deploy_edge_function", "request_secret", "connect_supabase_project", "power_site_chat"]);
+export function actionDoneInStep(step: { toolResults?: any[] } | undefined): boolean {
+  return (step?.toolResults ?? []).some((r) => ACTION_TOOLS.has(String(r?.toolName ?? "")) && (r?.output ?? r?.result)?.ok === true);
+}
+
 /** Paths that a step really changed (only successful write/edit/patch/delete results). */
 export function changedPathsFromStep(step: { toolResults?: any[] } | undefined): string[] {
   const out: string[] = [];
@@ -51,11 +57,12 @@ export function leftoverWork(finalText: string): string {
  */
 export function completionGate(input: {
   needsFileChange: boolean;
+  actionDone?: boolean;
   changed: ChangedFile[];
   allPaths: string[];
   finalText: string;
 }): GateResult {
-  if (input.needsFileChange && input.changed.length === 0) {
+  if (input.needsFileChange && input.changed.length === 0 && !input.actionDone) {
     return {
       ok: false,
       reason: "No file was changed",

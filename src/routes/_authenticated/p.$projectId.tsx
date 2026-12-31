@@ -23,7 +23,7 @@ import { DefaultChatTransport, type UIMessage } from "ai";
 import { useEffect, useMemo, useRef, useState, useCallback } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { modelKey, readStoredModelRef } from "@/lib/ai-providers";
-import { buildFollowUpSuggestions, detectSecretIntent, detectPastedApiKey, stripApiKey, type SecretIntent } from "@/lib/chat-followups";
+import { buildFollowUpSuggestions, detectSecretIntent, detectPastedApiKey, pastedKeyIsCertain, stripApiKey, type SecretIntent } from "@/lib/chat-followups";
 import { cleanChatRows, readSavedMessages, mergeSavedMessages } from "@/lib/chat-history";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -117,7 +117,7 @@ import { getCollab, pauseInbox, sendToInbox } from "@/lib/agent-collab.functions
 import { getDraft, saveDraft, clearDraft } from "@/lib/chat-drafts.functions";
 import { draftAction } from "@/lib/draft-handover";
 import { UserRound, X as XIcon } from "lucide-react";
-import { InboxTray, NextStepChips, PublishRequestCard, QuestionCard, type Q as AgentQ } from "@/components/AgentCollab";
+import { InboxTray, NextStepChips, PublishRequestCard, QuestionCard, SecretCard, type Q as AgentQ } from "@/components/AgentCollab";
 import { commandMode } from "@/lib/brain-skills";
 import { SkillMenu } from "@/components/SkillMenu";
 import { AssetsPanel } from "@/components/AssetsPanel";
@@ -2537,17 +2537,19 @@ function ProjectEditor() {
               {backendSetupQ.data?.state === "pending" ? (
                 <BackendSetupCard projectId={projectId} hasSaved={backendSetupQ.data.hasSaved} onDone={() => void backendSetupQ.refetch()} />
               ) : null}
-              {pendingSecret && !savedSecretKeys.includes(pendingSecret.key.toUpperCase()) && !isStreaming ? (
+              {pendingSecret ? (
                 <SecretRequestCard
+                  key={pendingSecret.value ?? pendingSecret.key}
                   projectId={projectId}
                   secretKey={pendingSecret.key}
                   reason={pendingSecret.reason}
                   initialValue={pendingSecret.value}
+                  autoSave={!!pendingSecret.value && pastedKeyIsCertain(pendingSecret.value)}
                   onSaved={(key) => {
                     setSavedSecretKeys((prev) =>
                       prev.includes(key.toUpperCase()) ? prev : [...prev, key.toUpperCase()],
                     );
-                    setPendingSecret(null);
+                    setTimeout(() => setPendingSecret(null), 6000);
                     void refreshSavedSecrets();
                     setInput(`Use my saved ${key} to finish the integration and test one real request`);
                     setTimeout(() => inputRef.current?.focus(), 50);
@@ -2755,6 +2757,11 @@ function ProjectEditor() {
                   ? <PublishRequestCard key={q.id} projectId={projectId} q={q}
                       address={typeof window === "undefined" || !normalizeSlug(slugDraft) ? "" : `${window.location.origin}/s/${normalizeSlug(slugDraft)}`}
                       onPublish={() => void handlePublish()} />
+                  : q.kind === "secret"
+                  ? <SecretCard key={q.id} projectId={projectId} q={q} onSaved={(k, m) => {
+                      setSavedSecretKeys((prev) => (prev.includes(k.toUpperCase()) ? prev : [...prev, k.toUpperCase()]));
+                      void sendAnswer(m);
+                    }} />
                   : <QuestionCard key={q.id} projectId={projectId} q={q} onAnswer={(m) => void sendAnswer(m)} />
               ))}
               {isBusy && collab.data?.inbox.length ? <InboxTray projectId={projectId} items={collab.data.inbox} /> : null}
