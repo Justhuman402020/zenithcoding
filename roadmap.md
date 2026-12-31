@@ -130,3 +130,5 @@
 - [x] Publish the owner-approved Wizard platform update and Gateway site; live Gateway HTTP 200 contains the repair, published AI endpoint rejects unauthenticated requests with 401.
 
 - [x] Add provider/model-name search with a search icon, clear/no-results states and reload persistence; retain full new Admin Brain imported catalogs and show saved providers even when discovery is unavailable. Twenty tests and signed-in phone/desktop checks passed; Brain scan/import/navigation exercised with mocked responses, no real AI/provider calls. Existing imports need a new scan/import to retain their fallback catalog.
+
+- [ ] Repair build-start recovery failures: move inline image bytes into private attachment storage, retry only idempotent saves, and verify large-image recovery without inference.

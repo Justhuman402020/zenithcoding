@@ -309,17 +309,27 @@ export const Route = createFileRoute("/api/public/chat")({
             } }),
           });
         }
+        const { retryRecoverySave, persistRecoveryImages } = await import("@/lib/build-recovery.server");
         // Save what's needed to restart this build on the server if the worker
         if (jobId) await supabaseAdmin.from("chat_jobs").update({ trace_id: trace.traceId }).eq("id", jobId);
         // is cut off after the phone disconnects, then arm the restart check.
         if (jobId && !planMode) {
+          try {
+            body.messages = await persistRecoveryImages(body.messages, supabaseAdmin.storage.from("project-assets"), `${userId}/${projectId}/build-recovery/${jobId}`);
+          } catch (error) {
+            trace.log("recovery.attachments", { status: "error", message: error instanceof Error ? error.message : "Attachment persistence failed" });
+            return fail(503, "Could not safely save your build attachments. Please retry; no model work has started.");
+          }
           const resumePayload = {
             messages: compactChatMessages(body.messages),
             headers: recoveryHeaders(request.headers),
           };
-          const { error: saveError } = await supabaseAdmin.from("chat_jobs").update({ resume_payload: resumePayload as any, ...(isResume ? {} : { auto_resumes: 0 }) }).eq("id", jobId);
-          const { error: armError } = saveError ? { error: saveError } : await supabaseAdmin.rpc("arm_job_resume" as any);
-          if (saveError || armError) return fail(503, "Could not secure background recovery. Please retry; no model work has started.");
+          const { error: saveError } = await retryRecoverySave(() => supabaseAdmin.from("chat_jobs").update({ resume_payload: resumePayload as any, ...(isResume ? {} : { auto_resumes: 0 }) }).eq("id", jobId));
+          const { error: armError } = saveError ? { error: saveError } : await retryRecoverySave(() => supabaseAdmin.rpc("arm_job_resume" as any));
+          if (saveError || armError) {
+            trace.log("recovery.register", { status: "error", detail: { phase: saveError ? "payload" : "timer", code: (saveError ?? armError)?.code ?? "unknown" } });
+            return fail(503, "Could not secure background recovery. Please retry; no model work has started.");
+          }
         }
 
         // Snapshot current files BEFORE the AI mutates anything, so the user
@@ -524,11 +534,11 @@ export const Route = createFileRoute("/api/public/chat")({
         if (!planMode && !isResume && needsFileChange) {
           const selected = chain[0];
           if (!jobId || !selected) return fail(503, "Could not save the background build.");
-          const { error: savedError } = await supabaseAdmin.from("chat_jobs").update({
+          const { error: savedError } = await retryRecoverySave(() => supabaseAdmin.from("chat_jobs").update({
             status: "queued", progress: "Build queued on the server",
             build_engine: selection.engine, engine_provider: selected.provider, engine_model: selected.model,
             resume_payload: { messages: body.messages, headers: recoveryHeaders(effortHeaders, { engine: selection.engine, ...selected }) } as any,
-          }).eq("id", jobId);
+          }).eq("id", jobId));
           if (savedError) return fail(503, "Could not save the background build. No model work has started.");
           if (scrolltideDraftId) {
             const { data: claimed, error: claimError } = await supabaseAdmin.rpc("claim_scrolltide_draft", { p_id: scrolltideDraftId, p_user: userId, p_project: projectId, p_key: requestKey });
@@ -671,10 +681,10 @@ export const Route = createFileRoute("/api/public/chat")({
 
         // Save the actual locked selection before inference, including media.
         if (jobId && !planMode) {
-          const { error } = await supabaseAdmin.from("chat_jobs").update({
+          const { error } = await retryRecoverySave(() => supabaseAdmin.from("chat_jobs").update({
             build_engine: "openrouter", engine_provider: pick.ref.provider, engine_model: pick.ref.model,
             resume_payload: { messages: compactMessages, headers: recoveryHeaders(effortHeaders, { engine: "openrouter", provider: pick.ref.provider, model: pick.ref.model }) } as any,
-          }).eq("id", jobId);
+          }).eq("id", jobId));
           if (error) return fail(503, "Could not save the selected build model for background recovery. Please retry.");
         }
 
