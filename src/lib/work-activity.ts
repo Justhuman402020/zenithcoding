@@ -71,7 +71,7 @@ function statusText(r: ActivityRow): string | null {
   switch (r.phase) {
     case "model.selected": return `Using ${str(r.detail?.["model"]) || "your selected model"}`;
     case "vision.plan": return "Looked at your images";
-    case "attempt.failover": return "The model stopped, so I'm trying again";
+    case "attempt.failover": return `The model stopped${r.message ? ` (${r.message.slice(0, 200)})` : ""}, so I'm trying again`;
     case "attempt.start": case "attempt.retry_same": return null;
     case "inbox.now": return "Read the message you just sent";
     case "inbox.queued": return "Started your next message";
@@ -90,6 +90,11 @@ export function buildActivity(rows: ActivityRow[], active: boolean): ActivityIte
   for (const r of sorted) {
     const tool = str(r.detail?.["tool"]);
     const callId = str(r.detail?.["callId"]);
+    if (r.phase === "model.selected") {
+      // A restarted run: whatever the cut-off one had open never finished.
+      for (const item of open.values()) item.state = "stopped";
+      open.clear();
+    }
     if (r.phase === "agent.note") {
       if (r.message) items.push({ id: r.id, kind: "note", text: r.message, state: "done" });
     } else if (r.phase === "step.start") {

@@ -919,7 +919,7 @@ export const Route = createFileRoute("/api/public/chat")({
             let saved: string | null = null;
             while (saved !== progressText) {
               saved = progressText;
-              await supabaseAdmin.from("chat_jobs").update({ progress: saved, updated_at: new Date().toISOString() }).eq("id", jobId).in("status", ["queued", "running"]).then(() => undefined, () => undefined);
+              await supabaseAdmin.from("chat_jobs").update({ progress: saved, steps_done: stepNo, files_changed: progressModel.files.size, updated_at: new Date().toISOString() }).eq("id", jobId).in("status", ["queued", "running"]).then(() => undefined, () => undefined);
             }
             savingNow = false;
           })();

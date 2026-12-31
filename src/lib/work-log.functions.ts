@@ -9,6 +9,7 @@ import {
   type WorkStep,
   type FileEvidence,
 } from "./work-log";
+import { actionLabel } from "./work-activity";
 type Job = Pick<
   Database["public"]["Tables"]["chat_jobs"]["Row"],
   | "id"
@@ -32,7 +33,7 @@ type Event = {
   phase: string;
   status: string;
   message: string | null;
-  detail: { path?: string; change?: FileEvidence };
+  detail: { path?: string; change?: FileEvidence; tool?: string; target?: string };
   duration_ms: number | null;
   created_at: string;
 };
@@ -149,9 +150,13 @@ export const getWorkDetails = createServerFn({ method: "POST" })
       message?.content?.split("\n\n<!-- worklog -->\n")[1] ??
         (message?.parts?.log ?? (edit?.report as { log?: string[] } | null)?.log ?? []).join("\n"),
     );
+    const detailed = new Set(events.map((t) => t.phase));
     const steps: WorkStep[] = events
       .filter(
         (t) =>
+          // Each action once: its own detailed row when it has one, else its result.
+          t.phase !== "step.start" &&
+          !(t.phase === "step.done" && detailed.has(`tool.${t.detail?.tool}`)) &&
           t.phase !== "file.change" && !/^(request\.|credits\.|project\.|snapshot\.)/.test(t.phase),
       )
       .map((t) => ({
@@ -159,6 +164,10 @@ export const getWorkDetails = createServerFn({ method: "POST" })
         text: safeLogText(
           t.phase === "work.progress"
             ? (t.message ?? "Working")
+            : t.phase === "agent.note"
+              ? (t.message ?? "")
+              : t.phase === "step.done"
+                ? `${actionLabel(t.detail.tool ?? "", t.detail.target, t.status !== "error")}${t.message ? ` — ${t.message}` : ""}`
             : `${t.phase.replace(/^tool\./, "").replace(/[._]/g, " ")}${t.detail?.path ? ` · ${t.detail.path}` : ""}${t.message ? ` — ${t.message}` : ""}`,
         ),
         status: String(t.status),
