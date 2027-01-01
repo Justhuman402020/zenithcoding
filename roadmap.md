@@ -154,3 +154,9 @@
 
 - [x] Apply provider/model separation and full clickable OpenRouter catalog instructions to every generated agent, not only Okooo; fix shared paste handling to prefer the actual key over Claude model mentions.
 - [x] OpenRouter key jumped to Claude's 16 models in Okooo's Create agent screen: the pasted key was a real Claude key and the app switched by itself. The chosen company now never changes (create agent, chat model picker, replies, Wizard chat paste, Brain keys, site AI) and all 488 models show. Waiting for the owner's real OpenRouter key for a live reply.
+
+- [x] Agent browser and screenshots use autonomouswizardsystem.tech; tested with the agent's own browser steps on the real project and on Wikipedia.
+- [x] Continue no longer fails when the work is already saved.
+- [x] Okooo: one-line Windows setup in Settings → Devices; pairing and commands tested end to end with a temporary test PC (removed).
+- [ ] Publish Wizard so the build agent's browser fix goes live (owner's tap).
+- [ ] Open a real app on the owner's Windows PC: needs the owner to run the setup line.

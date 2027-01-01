@@ -4,6 +4,7 @@
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
 import { decryptSecret } from "./secrets-crypto.server";
 
+import { APP_HOST } from "./app-origin";
 import { signHost } from "./domain-policy";
 import { cloudflareDomainError } from "./cloudflare-domain-permissions";
 
@@ -12,7 +13,7 @@ const ORIGIN_PLACEHOLDER_IP = "192.0.2.1";
 const WORKER_NAME = "code-haven-domains";
 
 function appHost() {
-  return (process.env.FORGE_APP_HOST || "boostallsocial.org").toLowerCase();
+  return (process.env.FORGE_APP_HOST || APP_HOST).toLowerCase();
 }
 
 // Forwards every customer-domain request to Code Haven with a signed host header.

@@ -1,7 +1,7 @@
 import { parseEffort, normalizeEfforts, effortSupported, usageSummary } from "@/lib/build-effort";
 import { shouldHandoff, emptyBaton, mergeBaton, batonNote } from "@/lib/neuron-budget";
 import { countCall as countCallSync, preflightAllowed, PREFLIGHT_MAX } from "@/lib/cf-pool-policy";
-import { actionDoneInStep, changedPathsFromStep, completionGate, MAX_GATE_RETRIES, stripThinking, trimCarried } from "@/lib/completion-gate";
+import { actionDoneInStep, changedPathsFromStep, completionGate, isContinueRequest, MAX_GATE_RETRIES, stripThinking, trimCarried } from "@/lib/completion-gate";
 import { createFileRoute } from "@tanstack/react-router";
 import { lookOnlyAction, LOOK_ONLY_NOTE, LOOK_ONLY_STOP } from "@/lib/edit-budget-policy";
 import { createStallTracker, STALL_NOTE } from "@/lib/agent-tools-policy";
@@ -1377,6 +1377,7 @@ export const Route = createFileRoute("/api/public/chat")({
                   const gate = completionGate({
                     needsFileChange,
                     actionDone,
+                    continueRechecked: gateRetries > 0 && isContinueRequest(lastUserText),
                     changed: changedList.map((p) => ({ path: p, content: (changedRows ?? []).find((r: any) => r.path === p)?.content ?? null })),
                     allPaths: pathRows.map((r) => r.path),
                     finalText: replyTexts[replyTexts.length - 1] ?? "",
@@ -1387,7 +1388,7 @@ export const Route = createFileRoute("/api/public/chat")({
                     if (gateRetries < MAX_GATE_RETRIES && !lookOnlyHit) {
                       gateRetries += 1;
                       if (attemptSteps.length) carried = [...carried, ...attemptSteps];
-                      carried.push({ role: "user", content: gate.nudge });
+                      carried.push({ role: "user", content: isContinueRequest(lastUserText) && !changedList.length ? `${gate.nudge}\nIf every requested change is already saved in the files, change nothing: say so plainly and list only what is still open.` : gate.nudge });
                       recentCalls.length = 0;
                       setProgress(`Check: ${gate.reason} · sending it back to finish (${gateRetries}/${MAX_GATE_RETRIES})`);
                       finished = false;

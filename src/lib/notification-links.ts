@@ -1,5 +1,7 @@
+import { APP_ORIGIN } from "./app-origin";
+
 // Notifications always return to the owner's public app, even from Preview.
-export const NOTIFICATION_ORIGIN = "https://autonomouswizardsystem.tech";
+export const NOTIFICATION_ORIGIN = APP_ORIGIN;
 
 export function chatNotificationUrl(chatId: string): string {
   return `${NOTIFICATION_ORIGIN}/chats/${encodeURIComponent(chatId)}`;

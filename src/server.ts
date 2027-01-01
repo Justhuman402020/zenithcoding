@@ -1,3 +1,4 @@
+import { APP_HOST } from "./lib/app-origin";
 import "./lib/error-capture";
 
 import { consumeLastCapturedError } from "./lib/error-capture";
@@ -47,6 +48,8 @@ function isForgeHost(host: string) {
     h.endsWith(".lovable.app") ||
     h.endsWith(".lovable.dev") ||
     h.endsWith(".lovableproject.com") ||
+    h === APP_HOST ||
+    h === `www.${APP_HOST}` ||
     h === (process.env.FORGE_APP_HOST || "").toLowerCase()
   );
 }

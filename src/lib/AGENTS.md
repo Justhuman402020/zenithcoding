@@ -47,3 +47,4 @@
 - Live agent activity: work-activity.server.ts wraps every tool (step.start/step.done) and saves the agent's words (agent.note) in chat_traces; WorkActivity.tsx reads them for running, finished and failed runs. Never answer a build request with filler text; it is unsaved and outlives the real reply.
 - wrongKeyFor (key-policy.ts) refuses a key saved under another company's name, because that company rejects it and a real key then looks invalid; only unique key starts are judged.
 - A build reply cut off by its length limit counts as unfinished: the server starts another round at low effort (ranOutOfRoom), because the browser's own continue only works while the page is open.
+- The app's public address lives only in app-origin.ts (APP_ORIGIN); agent browsers, screenshots, site AI and customer domains read it, because an old hard-coded address broke every browser check when the domain changed.

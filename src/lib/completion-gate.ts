@@ -13,6 +13,9 @@ export function actionDoneInStep(step: { toolResults?: any[] } | undefined): boo
   return (step?.toolResults ?? []).some((r) => ACTION_TOOLS.has(String(r?.toolName ?? "")) && (r?.output ?? r?.result)?.ok === true);
 }
 
+/** The Continue button's message: its work may already be saved by the run before it. */
+export const isContinueRequest = (text: string) => /^\s*continue exactly where you stopped/i.test(text);
+
 /** Paths that a step really changed (only successful write/edit/patch/delete results). */
 export function changedPathsFromStep(step: { toolResults?: any[] } | undefined): string[] {
   const out: string[] = [];
@@ -58,11 +61,13 @@ export function leftoverWork(finalText: string): string {
 export function completionGate(input: {
   needsFileChange: boolean;
   actionDone?: boolean;
+  /** Continue was tapped and the agent was already sent back once to look for unfinished work. */
+  continueRechecked?: boolean;
   changed: ChangedFile[];
   allPaths: string[];
   finalText: string;
 }): GateResult {
-  if (input.needsFileChange && input.changed.length === 0 && !input.actionDone) {
+  if (input.needsFileChange && input.changed.length === 0 && !input.actionDone && !(input.continueRechecked && input.finalText.trim())) {
     return {
       ok: false,
       reason: "No file was changed",

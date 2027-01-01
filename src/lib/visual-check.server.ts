@@ -1,3 +1,4 @@
+import { APP_ORIGIN } from "./app-origin";
 import { tool } from "ai";
 import { z } from "zod";
 import type { TraceLogger } from "./trace.server";
@@ -114,9 +115,9 @@ export function publicCaptureOrigin(origin: string) {
   if (configured) return configured.replace(/\/$/, "");
   // The published Worker sees its own request as http://localhost; outside browsers must use the public domain.
   let host = "";
-  try { host = new URL(origin).hostname; } catch { return "https://boostallsocial.org"; }
+  try { host = new URL(origin).hostname; } catch { return APP_ORIGIN; }
   const internal = ["localhost", "127.0.0.1", "::1", "0.0.0.0"].includes(host) || host.endsWith(".internal") || host.endsWith(".local") || /^(project--|id-preview--)[^.]+\.lovable\.app$/i.test(host) || !origin.startsWith("https://");
-  return internal ? "https://boostallsocial.org" : origin;
+  return internal ? APP_ORIGIN : origin;
 }
 
 /** Screenshot services return PNG or JPEG; a wrong label makes some readers reply empty. */
