@@ -40,6 +40,23 @@ describe("the checklist, not the agent, decides what is done", () => {
   });
   it("shows the real count under the agent's reply", () => {
     const rows = list(proof, "NOT STARTED", "NOT STARTED");
-    expect(progressNote(state, rows, nextPart({ ...base, rows }))).toContain("1 proven · 0 blocked · 2 still open");
+    expect(progressNote(state, rows, nextPart({ ...base, rows }))).toContain("0 built (unverified) · 1 proven · 0 blocked · 2 still open");
+  });
+});
+
+describe("owner build-first instruction", () => {
+  it("advances on real implementation notes without demanding proof", () => {
+    const rows = list("IMPLEMENTED | implementation: engine-tools.ts wired into agent-chat dispatch", "IMPLEMENTED", "NOT STARTED");
+    expect(rows.map(r => r.closed)).toEqual([true, false, false]);
+    expect(nextPart({ ...base, rows })).toMatchObject({ go: true });
+    expect(assignedRows(rows).map(r => r.id)).toEqual(["1.3"]);
+    expect(progressNote(state, rows, nextPart({ ...base, rows }))).toContain("1 built (unverified)");
+  });
+  it("defers live proof and never equates built with verified", () => {
+    expect(partPrompt(state)).toContain("Do not run live browser checks");
+    const rows = list(...Array(3).fill("IMPLEMENTED | implementation: real handler wired in agent-chat/index.ts"));
+    const next = nextPart({ ...base, rows });
+    expect(next).toEqual({ go: false, reason: "done" });
+    expect(progressNote(state, rows, next)).toContain("not a verified completion claim");
   });
 });

@@ -4,8 +4,7 @@
 export const CHECKLIST_PATH = "BUILD_CHECKLIST.md";
 export const MAX_PARTS = 80;
 export const MAX_IDLE_PARTS = 3;
-/** A part is sent back until it proves this many items, at most PART_NUDGES times. */
-export const PART_MIN_PROVEN = 5;
+/** File-changing completion nudges remain; feature proof is a later owner-requested phase. */
 export const PART_NUDGES = 8;
 
 export type ChecklistRow = { id: string; title: string; status: string; note: string; closed: boolean };
@@ -13,7 +12,7 @@ export type PartState = { part: number; closed: number; total: number; idle: num
 
 const ROW = /^\s*[-*]\s*\[(NOT STARTED|IN PROGRESS|IMPLEMENTED|TESTED|VERIFIED|BLOCKED)\]\s*(\d+(?:\.\d+)*)\s+(.+?)\s*$/i;
 
-/** Only VERIFIED with evidence, or BLOCKED with a reason, closes an item. */
+/** Implemented code with named wiring, verified evidence, or an explained blocker closes the build phase. */
 export function readChecklist(text: string): ChecklistRow[] {
   const rows: ChecklistRow[] = [];
   for (const line of text.split("\n")) {
@@ -22,8 +21,8 @@ export function readChecklist(text: string): ChecklistRow[] {
     const [title, ...rest] = m[3]!.split(/\s\|\s/);
     const note = rest.join(" | ").trim();
     const status = m[1]!.toUpperCase();
-    const proof = /^(evidence|blocker)\s*:\s*(.+)$/i.exec(note);
-    const wanted = status === "VERIFIED" ? "evidence" : status === "BLOCKED" ? "blocker" : null;
+    const proof = /^(implementation|evidence|blocker)\s*:\s*(.+)$/i.exec(note);
+    const wanted = status === "IMPLEMENTED" ? "implementation" : status === "VERIFIED" ? "evidence" : status === "BLOCKED" ? "blocker" : null;
     const closed = !!wanted && proof?.[1]?.toLowerCase() === wanted && proof[2]!.trim().length >= 15;
     rows.push({ id: m[2]!, title: title!.trim(), status, note, closed });
   }
@@ -66,8 +65,8 @@ export function partPrompt(s: PartState, notes = "", rows: ChecklistRow[] = []):
 
 Read ${CHECKLIST_PATH} first (its rules are at the top), then the files you need. ${mine.length ? `Your items for this part:\n${mine.map((r) => `- ${r.id} ${r.title}`).join("\n")}\nBuild all of them for real in the existing app, as one piece of work. Leave other items alone.` : "Take the first group that still has open items and build it for real in the existing app."}
 If one item waits on something, note it and carry on with the others. Never stop because one item is stuck.
-For each item: change the code, put it live (deploy_edge_function, execute_sql), test it, fix what fails, then update its line in ${CHECKLIST_PATH}. VERIFIED needs "| evidence: what you ran and the result". BLOCKED needs "| blocker: what is missing and who must supply it", and only for something you truly cannot supply. Never mark an item you did not test in this run.
-Save progress in ${CHECKLIST_PATH} as you go. End with one short summary: what now works, what failed, what is next. Do not say the whole project is done; the checklist decides that, and the next part starts by itself.${notes.trim() ? `\n\nNotes from the last part (trust them, do not read everything again):\n${notes.trim()}` : ""}`;
+OWNER UPDATE: Build everything first. This overrides old proof instructions and previous-part notes. Do not run live browser checks, test-account tests, AI test calls or PC tests until the owner asks for proof later. Keep automatic typecheck and fix compile errors. For each item: implement and wire real code, deploy the changed functions when needed, then record IMPLEMENTED with "| implementation: file paths and what is wired". A disconnected helper, placeholder or checklist-only edit is not implementation. Never claim untested features work or mark them VERIFIED. BLOCKED needs "| blocker: what is missing and who must supply it", only for something you truly cannot supply. Build all related items and move on without demanding feature evidence.
+Save progress in ${CHECKLIST_PATH} as you go. Give short live progress messages while working. End with one short summary: what was built (unverified), what is blocked, what is next. Do not say the whole project is done; the checklist decides that, and the next part starts by itself.${notes.trim() ? `\n\nNotes from the last part (trust them, do not read everything again):\n${notes.trim()}` : ""}`;
 }
 
 export type NextPart = { go: true; state: PartState } | { go: false; reason: "done" | "stopped" | "key" | "stuck" | "budget" | "limit" };
@@ -91,11 +90,12 @@ export function nextPart(i: { state: PartState; rows: ChecklistRow[]; filesChang
 export function progressNote(state: PartState, rows: ChecklistRow[], next: NextPart): string {
   const proven = rows.filter((r) => r.closed && r.status === "VERIFIED").length;
   const blocked = rows.filter((r) => r.closed && r.status === "BLOCKED").length;
-  const open = Math.max(rows.length, state.total) - proven - blocked;
-  const count = `**Real progress:** ${proven} proven · ${blocked} blocked · ${open} still open.`;
+  const implemented = rows.filter((r) => r.closed && r.status === "IMPLEMENTED").length;
+  const open = Math.max(rows.length, state.total) - proven - blocked - implemented;
+  const count = `**Real progress:** ${implemented} built (unverified) · ${proven} proven · ${blocked} blocked · ${open} still open.`;
   if (next.go) return `${count} Part ${next.state.part} is starting by itself.`;
   const why = {
-    done: blocked ? "Everything that could be built is proven. The blocked items are listed in the checklist." : "Everything on the list is proven.",
+    done: "Build phase saved. Feature proof is deferred until you ask; blocked items remain listed. This is not a verified completion claim.",
     stopped: "Stopped by you. Tap Continue to carry on.",
     key: "Paused: the AI key was refused or is out of credit. Fix the key, then tap Continue.",
     stuck: `Paused: ${MAX_IDLE_PARTS} parts in a row made no progress. Tap Continue to try again.`,
