@@ -160,3 +160,4 @@
 - [x] Okooo: one-line Windows setup in Settings → Devices; pairing and commands tested end to end with a temporary test PC (removed).
 - [ ] Publish Wizard so the build agent's browser fix goes live (owner's tap).
 - [ ] Open a real app on the owner's Windows PC: needs the owner to run the setup line.
+- [x] Okooo: chat uses the connected PC automatically and runs plain "open X" requests directly; Spotify opened on the owner's real laptop, fix live.
