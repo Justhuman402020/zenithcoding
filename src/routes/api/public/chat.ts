@@ -1390,7 +1390,7 @@ export const Route = createFileRoute("/api/public/chat")({
                     finalText: checklist ? "Part saved" : replyTexts[replyTexts.length - 1] ?? "",
                   });
                   const proven = checklist ? (await (await import("@/lib/build-checklist.server")).closedCount(projectId)) - checklist.closed : 0;
-                  if (gate.ok && checklist && !lookOnlyHit && proven < PART_MIN_PROVEN) {
+                  if (gate.ok && checklist && !lookOnlyHit && proven < PART_MIN_PROVEN && checklist.closed + proven < checklist.total) {
                     gate = { ok: false, reason: `${proven} checklist item(s) proven in this part so far`, nudge: "You stopped by yourself, but this part is not finished: too few of your items in BUILD_CHECKLIST.md are proven. You have plenty of room left. Do not write another summary; your next output must be a tool call that carries on with the next step you named. Take your items for this part that you can build now, build them, put them live, test them against the live app (browser with as_test_user: true, execute_sql, or the PC), and update their lines with what you ran and what came back. Skip any item that is stuck." };
                   }
                   trace.log("gate.check", { status: gate.ok ? "ok" : "warn", message: gate.ok ? undefined : gate.reason, detail: { changed: changedList.length, retries: gateRetries } });
