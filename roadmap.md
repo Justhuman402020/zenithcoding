@@ -161,3 +161,5 @@
 - [ ] Publish Wizard so the build agent's browser fix goes live (owner's tap).
 - [ ] Open a real app on the owner's Windows PC: needs the owner to run the setup line.
 - [x] Okooo: chat uses the connected PC automatically and runs plain "open X" requests directly; Spotify opened on the owner's real laptop, fix live.
+- [x] Okooo: long tasks (up to 40 steps, live step list, Stop, keeps going with the page closed) and "play X on Spotify"; tested with a pretend PC, live.
+- [ ] Okooo: confirm song playing and clicking on the real laptop; waits on the owner pasting the new setup line once.
