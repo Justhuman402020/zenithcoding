@@ -34,7 +34,7 @@ describe("the checklist, not the agent, decides what is done", () => {
   });
   it("hands out new items first, so a stuck one never blocks the rest", () => {
     const rows = readChecklist("- [IMPLEMENTED] 0.1 a\n- [NOT STARTED] 1.1 b\n- [VERIFIED] 1.2 c | evidence: ran it and saw 3 rows\n- [NOT STARTED] 1.3 d\n- [NOT STARTED] 2.1 e");
-    expect(assignedRows(rows).map((r) => r.id)).toEqual(["1.1", "1.3"]);
+    expect(assignedRows(rows).map((r) => r.id)).toEqual(["1.1", "1.3", "2.1"]);
     expect(assignedRows(rows.filter((r) => r.status !== "NOT STARTED")).map((r) => r.id)).toEqual(["0.1"]);
     expect(builtFiles(["BUILD_CHECKLIST.md"])).toBe(0);
   });
@@ -58,5 +58,8 @@ describe("owner build-first instruction", () => {
     const next = nextPart({ ...base, rows });
     expect(next).toEqual({ go: false, reason: "done" });
     expect(progressNote(state, rows, next)).toContain("not a verified completion claim");
+  });
+  it("keeps an item open when its own note says the code is not connected", () => {
+    expect(list("IMPLEMENTED | implementation: engine-tools.ts holds the parallel runner (not used)")[0]!.closed).toBe(false);
   });
 });

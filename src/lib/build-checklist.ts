@@ -12,6 +12,9 @@ export type PartState = { part: number; closed: number; total: number; idle: num
 
 const ROW = /^\s*[-*]\s*\[(NOT STARTED|IN PROGRESS|IMPLEMENTED|TESTED|VERIFIED|BLOCKED)\]\s*(\d+(?:\.\d+)*)\s+(.+?)\s*$/i;
 
+/** The agent's own note admits the code is not connected, so the item stays open. */
+const UNWIRED = /\b(not (used|wired|connected|called|built|implemented)|unused|placeholder|stub(bed)?|todo|coming soon)\b/i;
+
 /** Implemented code with named wiring, verified evidence, or an explained blocker closes the build phase. */
 export function readChecklist(text: string): ChecklistRow[] {
   const rows: ChecklistRow[] = [];
@@ -23,7 +26,8 @@ export function readChecklist(text: string): ChecklistRow[] {
     const status = m[1]!.toUpperCase();
     const proof = /^(implementation|evidence|blocker)\s*:\s*(.+)$/i.exec(note);
     const wanted = status === "IMPLEMENTED" ? "implementation" : status === "VERIFIED" ? "evidence" : status === "BLOCKED" ? "blocker" : null;
-    const closed = !!wanted && proof?.[1]?.toLowerCase() === wanted && proof[2]!.trim().length >= 15;
+    const unwired = status === "IMPLEMENTED" && UNWIRED.test(note);
+    const closed = !!wanted && !unwired && proof?.[1]?.toLowerCase() === wanted && proof[2]!.trim().length >= 15;
     rows.push({ id: m[2]!, title: title!.trim(), status, note, closed });
   }
   return rows;
@@ -47,13 +51,14 @@ export function checklistRun(userTexts: string[], ownerTappedContinue: boolean):
   return earlier && ownerTappedContinue ? { ...earlier, spent: 0, idle: 0 } : earlier;
 }
 
-/** New work first, so one stuck item never holds up the rest; unproven leftovers come back at the end. */
-export function assignedRows(rows: ChecklistRow[], max = 12): ChecklistRow[] {
+/** Items per part: large enough that little time goes to starting up and re-reading files. */
+export const PART_ITEMS = 24;
+
+/** New work first, in checklist order, so one stuck item never holds up the rest; unfinished leftovers come back at the end. */
+export function assignedRows(rows: ChecklistRow[], max = PART_ITEMS): ChecklistRow[] {
   const open = rows.filter((r) => !r.closed);
   const fresh = open.filter((r) => r.status === "NOT STARTED");
-  const pool = fresh.length ? fresh : open;
-  const group = pool[0]?.id.split(".")[0];
-  return pool.filter((r) => r.id.split(".")[0] === group).slice(0, max);
+  return (fresh.length ? fresh : open).slice(0, max);
 }
 
 /** Files the agent really built; ticking or annotating the checklist alone is not progress. */
@@ -63,9 +68,9 @@ export function partPrompt(s: PartState, notes = "", rows: ChecklistRow[] = []):
   const mine = assignedRows(rows);
   return `Continue the build in ${CHECKLIST_PATH}. [part ${s.part} · closed ${s.closed}/${s.total} · idle ${s.idle} · spent $${s.spent.toFixed(2)} of $${s.budget.toFixed(2)}]
 
-Read ${CHECKLIST_PATH} first (its rules are at the top), then the files you need. ${mine.length ? `Your items for this part:\n${mine.map((r) => `- ${r.id} ${r.title}`).join("\n")}\nBuild all of them for real in the existing app, as one piece of work. Leave other items alone.` : "Take the first group that still has open items and build it for real in the existing app."}
+Read ${CHECKLIST_PATH} first (its rules are at the top), then the files you need. ${mine.length ? `Your items for this part:\n${mine.map((r) => `- ${r.id} ${r.title}`).join("\n")}\nBuild all of them for real in the existing app, group by group. Read and edit several files in one step where you can. Leave other items alone.` : "Take the first group that still has open items and build it for real in the existing app."}
 If one item waits on something, note it and carry on with the others. Never stop because one item is stuck.
-OWNER UPDATE: Build everything first. This overrides old proof instructions and previous-part notes. Do not run live browser checks, test-account tests, AI test calls or PC tests until the owner asks for proof later. Keep automatic typecheck and fix compile errors. For each item: implement and wire real code, deploy the changed functions when needed, then record IMPLEMENTED with "| implementation: file paths and what is wired". A disconnected helper, placeholder or checklist-only edit is not implementation. Never claim untested features work or mark them VERIFIED. BLOCKED needs "| blocker: what is missing and who must supply it", only for something you truly cannot supply. Build all related items and move on without demanding feature evidence.
+OWNER UPDATE: Build everything first. This overrides old proof instructions and previous-part notes. Do not run live browser checks, test-account tests, AI test calls or PC tests until the owner asks for proof later. Keep automatic typecheck and fix compile errors. For each item: implement and wire real code, deploy the changed functions when needed, then record IMPLEMENTED with "| implementation: file paths and what is wired". A disconnected helper, placeholder or checklist-only edit is not implementation. A note that says "not used", "not wired" or "placeholder" stays open and comes back. Never claim untested features work or mark them VERIFIED. BLOCKED needs "| blocker: what is missing and who must supply it", only for something you truly cannot supply. Build all related items and move on without demanding feature evidence.
 Save progress in ${CHECKLIST_PATH} as you go. Give short live progress messages while working. End with one short summary: what was built (unverified), what is blocked, what is next. Do not say the whole project is done; the checklist decides that, and the next part starts by itself.${notes.trim() ? `\n\nNotes from the last part (trust them, do not read everything again):\n${notes.trim()}` : ""}`;
 }
 
