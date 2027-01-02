@@ -48,3 +48,4 @@
 - wrongKeyFor (key-policy.ts) refuses a key saved under another company's name, because that company rejects it and a real key then looks invalid; only unique key starts are judged.
 - A build reply cut off by its length limit counts as unfinished: the server starts another round at low effort (ranOutOfRoom), because the browser's own continue only works while the page is open.
 - The app's public address lives only in app-origin.ts (APP_ORIGIN); agent browsers, screenshots, site AI and customer domains read it, because an old hard-coded address broke every browser check when the domain changed.
+- Big briefs build in parts (build-checklist*.ts): BUILD_CHECKLIST.md in the project decides what is done, the server starts each next part as a fresh job until every row is proven or blocked, and it pauses on Stop, key refusal, no progress or the spending limit, because one long run drops work and the model says "done" early.

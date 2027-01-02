@@ -8,6 +8,7 @@ import { createStallTracker, STALL_NOTE } from "@/lib/agent-tools-policy";
 import { consumeStream, convertToModelMessages, createUIMessageStream, createUIMessageStreamResponse, streamText, stepCountIs, tool, type UIMessage } from "ai";
 import { z } from "zod";
 import { createClient } from "@supabase/supabase-js";
+import { checklistRun } from "@/lib/build-checklist";
 import { ranOutOfRoom, recoveryHeaders } from "@/lib/build-recovery";
 import { readAllProjectFiles } from "@/lib/project-files";
 import { debit, ensureWelcomeGrant, hasUnlimitedCredits } from "@/lib/credits.server";
@@ -176,6 +177,9 @@ export const Route = createFileRoute("/api/public/chat")({
         const imageBuild = !planMode && request.headers.get("x-forge-image-build") === "yes";
         const cloneMode = request.headers.get("x-forge-clone") === "1";
         const needsFileChange = planMode ? false : detectFileChangeIntent(lastUserText);
+        // A big brief is built in parts until its checklist is proven (build-checklist.ts).
+        const checklist = planMode ? null : checklistRun(
+          body.messages.filter((m) => m.role === "user").map((m) => (m.parts ?? []).map((p) => (p.type === "text" ? p.text : "")).join(" ")), !isResume);
         const requestKey = request.headers.get("x-forge-request-key") || crypto.randomUUID();
         const scrolltideDraftId = request.headers.get("x-forge-scrolltide-draft");
         if (scrolltideDraftId) {
@@ -1380,7 +1384,8 @@ export const Route = createFileRoute("/api/public/chat")({
                     continueRechecked: gateRetries > 0 && isContinueRequest(lastUserText),
                     changed: changedList.map((p) => ({ path: p, content: (changedRows ?? []).find((r: any) => r.path === p)?.content ?? null })),
                     allPaths: pathRows.map((r) => r.path),
-                    finalText: replyTexts[replyTexts.length - 1] ?? "",
+                    // A checklist build always has work left; its file decides, not a "Left:" line.
+                    finalText: checklist ? "Part saved" : replyTexts[replyTexts.length - 1] ?? "",
                   });
                   trace.log("gate.check", { status: gate.ok ? "ok" : "warn", message: gate.ok ? undefined : gate.reason, detail: { changed: changedList.length, retries: gateRetries } });
                   if (!gate.ok) {
@@ -1582,7 +1587,7 @@ export const Route = createFileRoute("/api/public/chat")({
           const fileCount = progressModel.files.size;
           const counts = `${stepNo} step${stepNo === 1 ? "" : "s"}, ${fileCount} file${fileCount === 1 ? "" : "s"} changed`;
           const isPaused = pausedAtKey != null || stopNote === "cap" || stopNote === "toggle_off";
-          const outcome: "finished" | "incomplete" | "stopped_early" | "out_of_keys" | "failed" | "stopped" | "paused" = userStopped
+          let outcome: "finished" | "incomplete" | "stopped_early" | "out_of_keys" | "failed" | "stopped" | "paused" = userStopped
             ? "stopped"
             : succeeded && !stoppedEarly
               ? incompleteReason ? "incomplete" : "finished"
@@ -1598,6 +1603,20 @@ export const Route = createFileRoute("/api/public/chat")({
               stopNote === "cap" ? `Run cap of ${runCap?.toLocaleString()} Neurons reached (${Math.round(runUsed).toLocaleString()} used).`
               : stopNote === "toggle_off" ? "The Cloudflare pool was turned off."
               : `Key #${pausedAtKey} paused: ${lastError ?? "error"}. Tap Retry or Approve next key.`;
+          }
+          let startNext: null | (() => Promise<unknown>) = null;
+          if (checklist && jobId) {
+            const { planNextPart, startPart } = await import("@/lib/build-checklist.server");
+            const { next, note } = await planNextPart({ projectId, jobId, model: current.ref.model, state: checklist, filesChanged: fileCount, stopped: userStopped, error: outcome === "failed" || outcome === "out_of_keys" ? lastError ?? "The AI build stopped" : null });
+            trace.log("checklist.part", { message: note, detail: next as any });
+            const problem = outcome === "incomplete" ? `This part still has a problem to fix: ${incompleteReason}\n\n` : "";
+            buildNote += `\n\n${problem}${note}`;
+            if (next.go) {
+              const headers = recoveryHeaders(effortHeaders, { engine: "openrouter", provider: current.ref.provider, model: current.ref.model });
+              startNext = () => startPart({ projectId, userId, state: next.state, headers });
+              // The part ended, not the build: the next one carries on from the saved files.
+              if (!userStopped && outcome !== "finished") { if (outcome === "failed" && lastError) buildNote = `\n\nThis part was cut off: ${lastError.slice(0, 200)}${buildNote}`; outcome = "finished"; }
+            } else if (outcome !== "finished") replyTexts.push(note);
           }
           const jobStats = {
             outcome, steps_done: stepNo, files_changed: fileCount, rounds, trace_id: trace.traceId, live_text: null,
@@ -1616,13 +1635,13 @@ export const Route = createFileRoute("/api/public/chat")({
             }
             // Everything it said stays in the chat, not only its last words.
             const finalText =
-              (replyTexts.join("\n\n").trim() || (truncated ? "" : `Finished: ${counts}.`)) + buildNote +
-              (truncated ? "\n\n[[FORGE_CONTINUE]]" : "") + visualSummary;
+              (replyTexts.join("\n\n").trim() || (truncated ? "" : checklist ? `Part saved: ${counts}.` : `Finished: ${counts}.`)) + buildNote +
+              (truncated && !checklist ? "\n\n[[FORGE_CONTINUE]]" : "") + visualSummary;
             if (jobId) {
               await supabaseAdmin.from("chat_jobs").update({
                 ...jobStats,
                 status: "completed",
-                progress: truncated ? "Continuing…" : `Finished · ${counts}`,
+                progress: truncated ? "Continuing…" : startNext ? `Part ${checklist!.part} saved · ${counts}` : `Finished · ${counts}`,
                 assistant_reply: finalText,
                 error: null,
                 completed_at: new Date().toISOString(),
@@ -1686,6 +1705,7 @@ export const Route = createFileRoute("/api/public/chat")({
               return runJob(rawWriter);
             }
           }
+          if (startNext) await startNext().catch((e) => trace.log("checklist.start", { status: "error", message: e instanceof Error ? e.message : "Could not start the next part" }));
           if (writer) writer.write({ type: "finish" });
           void browserSession.close();
           void intelTools.close();

@@ -2,6 +2,7 @@
 // keeps Groq moving list -> read -> write, and the system prompt.
 // Extracted so the regression test drives the exact same logic as production.
 
+import { partState } from "./build-checklist";
 import type { UIMessage } from "ai";
 import type { TraceLogger } from "./trace.server";
 
@@ -23,6 +24,7 @@ const KNOWLEDGE_QUESTION =
 export function detectFileChangeIntent(text: string) {
   const trimmed = text.trim();
   if (!trimmed) return false;
+  if (partState(trimmed)) return true; // a checklist part always builds
   if (KNOWLEDGE_QUESTION.test(trimmed)) return false;
   // Pure explanation questions ("explain how this project is structured") must
   // not trigger the forced edit pipeline — forcing write_file when the model

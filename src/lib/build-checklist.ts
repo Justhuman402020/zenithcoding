@@ -1,0 +1,89 @@
+// Big briefs are built in many small runs. The checklist file, not the agent's words,
+// decides whether the work is finished. Pure rules, no network calls.
+
+export const CHECKLIST_PATH = "BUILD_CHECKLIST.md";
+export const MAX_PARTS = 80;
+export const MAX_IDLE_PARTS = 3;
+
+export type ChecklistRow = { id: string; title: string; status: string; note: string; closed: boolean };
+export type PartState = { part: number; closed: number; total: number; idle: number; spent: number; budget: number };
+
+const ROW = /^\s*[-*]\s*\[(NOT STARTED|IN PROGRESS|IMPLEMENTED|TESTED|VERIFIED|BLOCKED)\]\s*(\d+(?:\.\d+)*)\s+(.+?)\s*$/i;
+
+/** Only VERIFIED with evidence, or BLOCKED with a reason, closes an item. */
+export function readChecklist(text: string): ChecklistRow[] {
+  const rows: ChecklistRow[] = [];
+  for (const line of text.split("\n")) {
+    const m = ROW.exec(line);
+    if (!m) continue;
+    const [title, ...rest] = m[3]!.split(/\s\|\s/);
+    const note = rest.join(" | ").trim();
+    const status = m[1]!.toUpperCase();
+    const proof = /^(evidence|blocker)\s*:\s*(.+)$/i.exec(note);
+    const wanted = status === "VERIFIED" ? "evidence" : status === "BLOCKED" ? "blocker" : null;
+    const closed = !!wanted && proof?.[1]?.toLowerCase() === wanted && proof[2]!.trim().length >= 15;
+    rows.push({ id: m[2]!, title: title!.trim(), status, note, closed });
+  }
+  return rows;
+}
+
+const MARK = /\[part (\d+) · closed (\d+)\/(\d+) · idle (\d+) · spent \$([\d.]+) of \$([\d.]+)\]/;
+
+export function partState(text: string): PartState | null {
+  const m = MARK.exec(text);
+  return m ? { part: +m[1]!, closed: +m[2]!, total: +m[3]!, idle: +m[4]!, spent: +m[5]!, budget: +m[6]! } : null;
+}
+
+/** The checklist run this request belongs to, or null for an ordinary build. */
+export function checklistRun(userTexts: string[], ownerTappedContinue: boolean): PartState | null {
+  const last = userTexts[userTexts.length - 1] ?? "";
+  const own = partState(last);
+  if (own) return own;
+  if (!/^\s*continue exactly where you stopped/i.test(last)) return null;
+  const earlier = [...userTexts].reverse().map(partState).find(Boolean) ?? null;
+  // The owner's tap allows one more budget; an automatic restart never does.
+  return earlier && ownerTappedContinue ? { ...earlier, spent: 0, idle: 0 } : earlier;
+}
+
+export function partPrompt(s: PartState): string {
+  return `Continue the build in ${CHECKLIST_PATH}. [part ${s.part} · closed ${s.closed}/${s.total} · idle ${s.idle} · spent $${s.spent.toFixed(2)} of $${s.budget.toFixed(2)}]
+
+Read ${CHECKLIST_PATH} first (its rules are at the top), then the files you need. Take the first group that still has open items and build it for real in the existing app. Finish the rest of that group before starting another.
+For each item: change the code, put it live (deploy_edge_function, execute_sql), test it, fix what fails, then update its line in ${CHECKLIST_PATH}. VERIFIED needs "| evidence: what you ran and the result". BLOCKED needs "| blocker: what is missing and who must supply it", and only for something you truly cannot supply. Never mark an item you did not test in this run.
+Save progress in ${CHECKLIST_PATH} as you go. End with one short summary: what now works, what failed, what is next. Do not say the whole project is done; the checklist decides that, and the next part starts by itself.`;
+}
+
+export type NextPart = { go: true; state: PartState } | { go: false; reason: "done" | "stopped" | "key" | "stuck" | "budget" | "limit" };
+
+export function nextPart(i: { state: PartState; rows: ChecklistRow[]; filesChanged: number; partCost: number; stopped: boolean; error: string | null }): NextPart {
+  const closed = i.rows.filter((r) => r.closed).length;
+  if (i.stopped) return { go: false, reason: "stopped" };
+  if (i.rows.length && closed === i.rows.length) return { go: false, reason: "done" };
+  if (i.error && /\b(401|402|403)\b|key limit|credits|insufficient|unauthori[sz]ed|invalid api key|user not found/i.test(i.error)) return { go: false, reason: "key" };
+  // A list that became shorter or unreadable is never progress.
+  const moved = i.rows.length >= i.state.total && (closed > i.state.closed || i.filesChanged > 0) && !i.error;
+  const idle = moved ? 0 : i.state.idle + 1;
+  const spent = i.state.spent + i.partCost;
+  if (idle >= MAX_IDLE_PARTS) return { go: false, reason: "stuck" };
+  if (spent >= i.state.budget) return { go: false, reason: "budget" };
+  if (i.state.part >= MAX_PARTS) return { go: false, reason: "limit" };
+  return { go: true, state: { part: i.state.part + 1, closed, total: Math.max(i.rows.length, i.state.total), idle, spent, budget: i.state.budget } };
+}
+
+/** The real count, added under every reply so the agent's own "done" can't mislead. */
+export function progressNote(state: PartState, rows: ChecklistRow[], next: NextPart): string {
+  const proven = rows.filter((r) => r.closed && r.status === "VERIFIED").length;
+  const blocked = rows.filter((r) => r.closed && r.status === "BLOCKED").length;
+  const open = Math.max(rows.length, state.total) - proven - blocked;
+  const count = `**Real progress:** ${proven} proven · ${blocked} blocked · ${open} still open.`;
+  if (next.go) return `${count} Part ${next.state.part} is starting by itself.`;
+  const why = {
+    done: blocked ? "Everything that could be built is proven. The blocked items are listed in the checklist." : "Everything on the list is proven.",
+    stopped: "Stopped by you. Tap Continue to carry on.",
+    key: "Paused: the AI key was refused or is out of credit. Fix the key, then tap Continue.",
+    stuck: `Paused: ${MAX_IDLE_PARTS} parts in a row made no progress. Tap Continue to try again.`,
+    budget: `Paused: this build reached its $${state.budget.toFixed(2)} spending limit. Tap Continue to allow the same amount again.`,
+    limit: `Paused after ${MAX_PARTS} parts. Tap Continue to carry on.`,
+  }[next.reason];
+  return `${count} ${why}`;
+}

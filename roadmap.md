@@ -1,5 +1,8 @@
 # Roadmap
 
+- [x] Build agent cannot finish a big brief early: checklist-driven parts that continue by themselves, real counts under each reply, spending limit.
+- [ ] Wizard workforce brief (428 checklist items) running on the build agent in "dont ask any question"; progress is in that project's BUILD_CHECKLIST.md. Spending limit answer pending ($5 used).
+
 - [x] Complete GitHub/ZIP file copying, named failure reports, nonblocking key intake, automatic SSR conversion, selected-OpenRouter unlimited preview repairs with Stop, and paginated whole-project reads. Automatic build OK; no live model calls or app tests run for this request.
 - [ ] Verify a real GitHub/ZIP import through a clean preview on the owner's signed-in device; requires the owner's session and explicit approval for live model repairs. No live verification attempted in this request.
 
