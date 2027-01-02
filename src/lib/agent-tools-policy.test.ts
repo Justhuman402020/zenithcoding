@@ -35,3 +35,11 @@ describe("agent tool rules", () => {
     expect(readSandboxResult("nothing")).toBeNull();
   });
 });
+
+describe("search_code patterns", () => {
+  it("finds a|b and name\\( even when regex was not set", async () => {
+    const { searchFiles } = await import("./agent-tools-policy");
+    const r = searchFiles([{ path: "a.ts", content: "const x = 1;\nfunction toolSchemas() {}" }] as any, "TOOL_NAMES|function toolSchemas\\(");
+    expect(r.ok && r.matches.map((m) => m.line)).toEqual([2]);
+  });
+});

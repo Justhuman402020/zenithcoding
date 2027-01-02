@@ -1176,7 +1176,7 @@ export const Route = createFileRoute("/api/public/chat")({
               model,
               ...(current.ref.provider === "build-openai" && effortNow !== "auto" && effortSupported("openai", current.ref.model) ? { providerOptions: { openai: { reasoningEffort: effortNow } } } : {}),
               system: systemPrompt,
-              messages: [...baseMessages, ...trimCarried(carried)],
+              messages: [...baseMessages, ...(checklist ? trimCarried(carried, 60, 4_000) : trimCarried(carried))] /* a part keeps the code it read, so it need not read it twice */,
               tools,
               abortSignal: attemptAbort.signal,
               onChunk: ({ chunk }: any) => {

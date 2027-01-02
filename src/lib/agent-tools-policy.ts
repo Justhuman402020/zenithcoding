@@ -67,7 +67,7 @@ export function readSandboxResult(stdout: string): { install: number; installTai
 }
 
 /** Code search across project files with capped results. */
-export function searchFiles(rows: ProjectFile[], pattern: string, opts: { regex?: boolean; path?: string; max?: number } = {}) {
+export function searchFiles(rows: ProjectFile[], pattern: string, opts: { regex?: boolean; path?: string; max?: number } = {}): { ok: false; error: string } | { ok: true; matches: Array<{ file: string; line: number; text: string }>; truncated: boolean } {
   const max = Math.min(opts.max ?? 60, 200);
   let re: RegExp;
   try { re = opts.regex ? new RegExp(pattern, "i") : new RegExp(pattern.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i"); }
@@ -83,6 +83,11 @@ export function searchFiles(rows: ProjectFile[], pattern: string, opts: { regex?
       matches.push({ file: r.path, line: i + 1, text: lines[i]!.trim().slice(0, 200) });
     }
     if (truncated) break;
+  }
+  // Agents often write "a|b" or "name\\(" without saying it is a regex; "nothing found" would mislead them.
+  if (!matches.length && !opts.regex && /[|\\.*+?()[\]]/.test(pattern)) {
+    const again = searchFiles(rows, pattern, { ...opts, regex: true });
+    if (again.ok) return again;
   }
   return { ok: true as const, matches, truncated };
 }
