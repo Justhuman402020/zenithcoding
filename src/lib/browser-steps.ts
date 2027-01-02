@@ -95,6 +95,9 @@ with sync_playwright() as p:
     b = p.chromium.launch()
     phone = cfg.get("device", "phone") == "phone"
     ctx = b.new_context(viewport=VIEW["phone" if phone else "desktop"], is_mobile=phone, has_touch=phone, storage_state=STATE if os.path.exists(STATE) else None)
+    # The test sign-in is given only to the project's own pages, never to other sites.
+    if cfg.get("login"):
+        ctx.add_init_script("(() => { const c = " + json.dumps(cfg["login"]) + "; try { if (location.origin === c.origin) localStorage.setItem(c.key, c.value); } catch (e) {} })()")
     page = ctx.new_page()
     page.on("console", lambda m: add("console", m.type + ": " + m.text) if m.type in ("error", "warning") else None)
     page.on("pageerror", lambda e: add("pageErrors", e))
@@ -168,8 +171,8 @@ save()
 `;
 
 /** Kernel code: installs Playwright once per sandbox, then runs the steps in a fresh browser process. */
-export function browserKernelCode(cfg: { steps: BrowserStep[]; device: "phone" | "desktop"; frame: boolean; budget?: number }) {
-  const payload = JSON.stringify({ steps: cfg.steps, device: cfg.device, frame: cfg.frame ? PREVIEW_FRAME_SELECTOR : "", budget: cfg.budget ?? BROWSER_RUN_SECONDS - 20 });
+export function browserKernelCode(cfg: { steps: BrowserStep[]; device: "phone" | "desktop"; frame: boolean; budget?: number; login?: { origin: string; key: string; value: string } }) {
+  const payload = JSON.stringify({ steps: cfg.steps, device: cfg.device, frame: cfg.frame ? PREVIEW_FRAME_SELECTOR : "", budget: cfg.budget ?? BROWSER_RUN_SECONDS - 20, login: cfg.login });
   return `import subprocess, json, os, sys
 open("/tmp/ch_steps.json", "w").write(${JSON.stringify(payload)})
 open("/tmp/ch_runner.py", "w").write(${JSON.stringify(RUNNER)})

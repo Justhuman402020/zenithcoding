@@ -246,10 +246,11 @@ function browserTools(
       inputSchema: z.object({
         url: z.string().max(2000).optional().describe('"preview" (newest files, default), "published", a path like "/about" on the published site, or a public https address'),
         device: z.enum(["phone", "desktop"]).optional(),
+        as_test_user: z.boolean().optional().describe("Open the project already signed in as its test account, to check pages and functions behind sign-in. Use with \"published\" (it always shows the newest saved files of a plain HTML site). Needs the owner's yes to a test account. In eval, the page's own Supabase client is signed in, so you can call tables and functions as that user."),
         steps: z.array(browserStepSchema).max(BROWSER_MAX_STEPS).describe("Run in order after the page opens. Empty = just open and report errors."),
         look_for: z.string().max(400).optional().describe("What the screenshot reader should check"),
       }),
-      execute: async ({ url, device, steps, look_for }) => {
+      execute: async ({ url, device, steps, look_for, as_test_user }) => {
         const v = validateSteps(steps);
         if (!v.ok) return { ok: false, error: v.error };
         const { publicCaptureOrigin, mintPreviewUrl } = await import("./visual-check.server");
@@ -281,8 +282,14 @@ function browserTools(
             plan.push({ ...s, url: c.url });
           }
         } catch (e) { return { ok: false, error: e instanceof Error ? e.message : "Could not open that page." }; }
+        let login: import("./test-login.server").TestLogin | null = null;
+        if (as_test_user) {
+          const t = await (await import("./test-login.server")).createTestLogin(opts.projectId).catch(() => ({ error: "The test sign-in is unavailable right now." }));
+          if ("error" in t) return { ok: false, error: t.error };
+          login = t;
+        }
         log("tool.browser", { target: kind, steps: plan.length });
-        const r = await long(() => b.session.run(browserKernelCode({ steps: plan, device: device ?? "phone", frame })));
+        const r = await long(() => b.session.run(browserKernelCode({ steps: plan, device: device ?? "phone", frame, login: login ? { origin: new URL(origin).origin, key: login.key, value: login.value } : undefined })));
         if (!r.ok) return { ok: false, error: `Browser unavailable: ${r.error}` };
         const res = r.result;
         if (res.fatal) return { ok: false, error: res.fatal };
@@ -301,12 +308,14 @@ function browserTools(
         const ok = res.steps.every((s) => s.ok);
         log("tool.browser.done", { ok, shots: res.shots.length, errors: res.pageErrors.length, seconds: res.seconds });
         const out = {
-          ok, opened: kind, url: res.url, title: res.title, steps: res.steps, consoleErrors: res.console, pageErrors: res.pageErrors,
+          ok, opened: kind, signedInAs: login ? { account: "test account", user_id: login.userId } : undefined, url: res.url, title: res.title, steps: res.steps, consoleErrors: res.console, pageErrors: res.pageErrors,
           failedRequests: res.failedRequests, visibleControls: res.controls, stopped: res.stopped,
           screenshots: res.shots.map((s) => s.label), whatTheScreenshotsShow: seen || undefined, seconds: res.seconds,
           note: r.firstUse ? "Browser installed; next calls are fast." : undefined,
         };
-        return JSON.parse(hidePreviewToken(JSON.stringify(out)));
+        let text = hidePreviewToken(JSON.stringify(out));
+        for (const s of login?.secrets ?? []) text = text.split(s).join("[hidden]");
+        return JSON.parse(text);
       },
     }),
   };
