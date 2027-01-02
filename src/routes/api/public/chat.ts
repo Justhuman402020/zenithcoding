@@ -8,7 +8,7 @@ import { createStallTracker, STALL_NOTE } from "@/lib/agent-tools-policy";
 import { consumeStream, convertToModelMessages, createUIMessageStream, createUIMessageStreamResponse, streamText, stepCountIs, tool, type UIMessage } from "ai";
 import { z } from "zod";
 import { createClient } from "@supabase/supabase-js";
-import { checklistRun } from "@/lib/build-checklist";
+import { builtFiles, checklistRun } from "@/lib/build-checklist";
 import { ranOutOfRoom, recoveryHeaders } from "@/lib/build-recovery";
 import { readAllProjectFiles } from "@/lib/project-files";
 import { debit, ensureWelcomeGrant, hasUnlimitedCredits } from "@/lib/credits.server";
@@ -1378,7 +1378,7 @@ export const Route = createFileRoute("/api/public/chat")({
                     readAllProjectFiles<{ path: string }>(supabaseAdmin, projectId, "path"),
                   ]);
                   const changedRows = changedResult.data;
-                  const gate = completionGate({
+                  let gate = completionGate({
                     needsFileChange,
                     actionDone,
                     continueRechecked: gateRetries > 0 && isContinueRequest(lastUserText),
@@ -1387,6 +1387,9 @@ export const Route = createFileRoute("/api/public/chat")({
                     // A checklist build always has work left; its file decides, not a "Left:" line.
                     finalText: checklist ? "Part saved" : replyTexts[replyTexts.length - 1] ?? "",
                   });
+                  if (gate.ok && checklist && (await (await import("@/lib/build-checklist.server")).closedCount(projectId)) <= checklist.closed) {
+                    gate = { ok: false, reason: "No checklist item was proven in this part", nudge: "Nothing in BUILD_CHECKLIST.md was proven in this part, so it is not finished. Do not write another summary. Take your items for this part that you can build now, build them, put them live, test them against the live app (browser with as_test_user: true, execute_sql, or the PC), and update their lines with what you ran and what came back. Skip any item that is stuck." };
+                  }
                   trace.log("gate.check", { status: gate.ok ? "ok" : "warn", message: gate.ok ? undefined : gate.reason, detail: { changed: changedList.length, retries: gateRetries } });
                   if (!gate.ok) {
                     incompleteReason = lookOnlyHit ? `${gate.reason} after ${LOOK_ONLY_STOP} look-only steps` : gate.reason;
@@ -1607,7 +1610,7 @@ export const Route = createFileRoute("/api/public/chat")({
           let startNext: null | (() => Promise<unknown>) = null;
           if (checklist && jobId) {
             const { planNextPart, startPart } = await import("@/lib/build-checklist.server");
-            const { next, note } = await planNextPart({ projectId, jobId, model: current.ref.model, state: checklist, filesChanged: fileCount, stopped: userStopped, error: outcome === "failed" || outcome === "out_of_keys" ? lastError ?? "The AI build stopped" : null });
+            const { next, note } = await planNextPart({ projectId, jobId, model: current.ref.model, state: checklist, filesChanged: builtFiles(progressModel.files), stopped: userStopped, error: outcome === "failed" || outcome === "out_of_keys" ? lastError ?? "The AI build stopped" : null });
             trace.log("checklist.part", { message: note, detail: next as any });
             const problem = outcome === "incomplete" ? `This part still has a problem to fix: ${incompleteReason}\n\n` : "";
             buildNote += `\n\n${problem}${note}`;

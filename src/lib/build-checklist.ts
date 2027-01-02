@@ -45,10 +45,24 @@ export function checklistRun(userTexts: string[], ownerTappedContinue: boolean):
   return earlier && ownerTappedContinue ? { ...earlier, spent: 0, idle: 0 } : earlier;
 }
 
-export function partPrompt(s: PartState, notes = ""): string {
+/** New work first, so one stuck item never holds up the rest; unproven leftovers come back at the end. */
+export function assignedRows(rows: ChecklistRow[], max = 12): ChecklistRow[] {
+  const open = rows.filter((r) => !r.closed);
+  const fresh = open.filter((r) => r.status === "NOT STARTED");
+  const pool = fresh.length ? fresh : open;
+  const group = pool[0]?.id.split(".")[0];
+  return pool.filter((r) => r.id.split(".")[0] === group).slice(0, max);
+}
+
+/** Files the agent really built; ticking or annotating the checklist alone is not progress. */
+export const builtFiles = (paths: Iterable<string>) => [...paths].filter((p) => p !== CHECKLIST_PATH).length;
+
+export function partPrompt(s: PartState, notes = "", rows: ChecklistRow[] = []): string {
+  const mine = assignedRows(rows);
   return `Continue the build in ${CHECKLIST_PATH}. [part ${s.part} · closed ${s.closed}/${s.total} · idle ${s.idle} · spent $${s.spent.toFixed(2)} of $${s.budget.toFixed(2)}]
 
-Read ${CHECKLIST_PATH} first (its rules are at the top), then the files you need. Take the first group that still has open items and build it for real in the existing app. Finish the rest of that group before starting another.
+Read ${CHECKLIST_PATH} first (its rules are at the top), then the files you need. ${mine.length ? `Your items for this part:\n${mine.map((r) => `- ${r.id} ${r.title}`).join("\n")}\nBuild all of them for real in the existing app, as one piece of work. Leave other items alone.` : "Take the first group that still has open items and build it for real in the existing app."}
+If one item waits on something, note it and carry on with the others. Never stop because one item is stuck.
 For each item: change the code, put it live (deploy_edge_function, execute_sql), test it, fix what fails, then update its line in ${CHECKLIST_PATH}. VERIFIED needs "| evidence: what you ran and the result". BLOCKED needs "| blocker: what is missing and who must supply it", and only for something you truly cannot supply. Never mark an item you did not test in this run.
 Save progress in ${CHECKLIST_PATH} as you go. End with one short summary: what now works, what failed, what is next. Do not say the whole project is done; the checklist decides that, and the next part starts by itself.${notes.trim() ? `\n\nNotes from the last part (trust them, do not read everything again):\n${notes.trim()}` : ""}`;
 }

@@ -24,13 +24,21 @@ export async function planNextPart(i: { projectId: string; jobId: string; model:
   return { next, note: progressNote(i.state, rows, next) };
 }
 
+/** Items proven so far, to see whether this part proved any. */
+export async function closedCount(projectId: string): Promise<number> {
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const { data } = await supabaseAdmin.from("files").select("content").eq("project_id", projectId).eq("path", CHECKLIST_PATH).maybeSingle();
+  return readChecklist(String(data?.content ?? "")).filter((r) => r.closed).length;
+}
+
 /** A fresh run with only the part's instructions: cheaper than dragging the whole chat along. */
 export async function startPart(i: { projectId: string; userId: string; state: PartState; headers: Record<string, string>; notes?: string }): Promise<string> {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   const db = supabaseAdmin as any;
   const { data: busy } = await db.from("chat_jobs").select("id").eq("project_id", i.projectId).in("status", ["queued", "running"]).limit(1);
   if (busy?.length) throw new Error("Another build is already running");
-  const prompt = partPrompt(i.state, i.notes);
+  const { data: file } = await db.from("files").select("content").eq("project_id", i.projectId).eq("path", CHECKLIST_PATH).maybeSingle();
+  const prompt = partPrompt(i.state, i.notes, readChecklist(String(file?.content ?? "")));
   const { data: job, error } = await db.from("chat_jobs").insert({
     project_id: i.projectId, user_id: i.userId, request_key: crypto.randomUUID(), status: "queued", prompt, visual_required: false,
     resume_payload: { messages: [{ id: crypto.randomUUID(), role: "user", parts: [{ type: "text", text: prompt }] }], headers: i.headers },
