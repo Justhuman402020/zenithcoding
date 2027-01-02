@@ -4,6 +4,9 @@
 export const CHECKLIST_PATH = "BUILD_CHECKLIST.md";
 export const MAX_PARTS = 80;
 export const MAX_IDLE_PARTS = 3;
+/** A part is sent back until it proves this many items, at most PART_NUDGES times. */
+export const PART_MIN_PROVEN = 5;
+export const PART_NUDGES = 8;
 
 export type ChecklistRow = { id: string; title: string; status: string; note: string; closed: boolean };
 export type PartState = { part: number; closed: number; total: number; idle: number; spent: number; budget: number };

@@ -8,7 +8,7 @@ import { createStallTracker, STALL_NOTE } from "@/lib/agent-tools-policy";
 import { consumeStream, convertToModelMessages, createUIMessageStream, createUIMessageStreamResponse, streamText, stepCountIs, tool, type UIMessage } from "ai";
 import { z } from "zod";
 import { createClient } from "@supabase/supabase-js";
-import { builtFiles, checklistRun } from "@/lib/build-checklist";
+import { builtFiles, checklistRun, PART_MIN_PROVEN, PART_NUDGES } from "@/lib/build-checklist";
 import { ranOutOfRoom, recoveryHeaders } from "@/lib/build-recovery";
 import { readAllProjectFiles } from "@/lib/project-files";
 import { debit, ensureWelcomeGrant, hasUnlimitedCredits } from "@/lib/credits.server";
@@ -1065,6 +1065,8 @@ export const Route = createFileRoute("/api/public/chat")({
           let stopCause = "";
           let outOfKeys = false;
           let gateRetries = 0;
+          // A part has a whole group to build, so it may be sent back more often.
+          const maxNudges = checklist ? PART_NUDGES : MAX_GATE_RETRIES;
           let effortNow = requestedEffort;
           let buildCheckRounds = 0;
           let incompleteReason: string | null = null;
@@ -1387,18 +1389,19 @@ export const Route = createFileRoute("/api/public/chat")({
                     // A checklist build always has work left; its file decides, not a "Left:" line.
                     finalText: checklist ? "Part saved" : replyTexts[replyTexts.length - 1] ?? "",
                   });
-                  if (gate.ok && checklist && (await (await import("@/lib/build-checklist.server")).closedCount(projectId)) <= checklist.closed) {
-                    gate = { ok: false, reason: "No checklist item was proven in this part", nudge: "Nothing in BUILD_CHECKLIST.md was proven in this part, so it is not finished. Do not write another summary. Take your items for this part that you can build now, build them, put them live, test them against the live app (browser with as_test_user: true, execute_sql, or the PC), and update their lines with what you ran and what came back. Skip any item that is stuck." };
+                  const proven = checklist ? (await (await import("@/lib/build-checklist.server")).closedCount(projectId)) - checklist.closed : 0;
+                  if (gate.ok && checklist && !lookOnlyHit && proven < PART_MIN_PROVEN) {
+                    gate = { ok: false, reason: `${proven} checklist item(s) proven in this part so far`, nudge: "You stopped by yourself, but this part is not finished: too few of your items in BUILD_CHECKLIST.md are proven. You have plenty of room left. Do not write another summary; your next output must be a tool call that carries on with the next step you named. Take your items for this part that you can build now, build them, put them live, test them against the live app (browser with as_test_user: true, execute_sql, or the PC), and update their lines with what you ran and what came back. Skip any item that is stuck." };
                   }
                   trace.log("gate.check", { status: gate.ok ? "ok" : "warn", message: gate.ok ? undefined : gate.reason, detail: { changed: changedList.length, retries: gateRetries } });
                   if (!gate.ok) {
                     incompleteReason = lookOnlyHit ? `${gate.reason} after ${LOOK_ONLY_STOP} look-only steps` : gate.reason;
-                    if (gateRetries < MAX_GATE_RETRIES && !lookOnlyHit) {
+                    if (gateRetries < maxNudges && !lookOnlyHit) {
                       gateRetries += 1;
                       if (attemptSteps.length) carried = [...carried, ...attemptSteps];
                       carried.push({ role: "user", content: isContinueRequest(lastUserText) && !changedList.length ? `${gate.nudge}\nIf every requested change is already saved in the files, change nothing: say so plainly and list only what is still open.` : gate.nudge });
                       recentCalls.length = 0;
-                      setProgress(`Check: ${gate.reason} · sending it back to finish (${gateRetries}/${MAX_GATE_RETRIES})`);
+                      setProgress(`Check: ${gate.reason} · sending it back to finish (${gateRetries}/${maxNudges})`);
                       finished = false;
                       finalReason = undefined;
                       attempt -= 1;
