@@ -3,7 +3,7 @@ import { shouldHandoff, emptyBaton, mergeBaton, batonNote } from "@/lib/neuron-b
 import { countCall as countCallSync, preflightAllowed, PREFLIGHT_MAX } from "@/lib/cf-pool-policy";
 import { actionDoneInStep, changedPathsFromStep, completionGate, isContinueRequest, MAX_GATE_RETRIES, stripThinking, trimCarried } from "@/lib/completion-gate";
 import { createFileRoute } from "@tanstack/react-router";
-import { lookOnlyAction, LOOK_ONLY_NOTE, LOOK_ONLY_STOP } from "@/lib/edit-budget-policy";
+import { sqlWriteInStep, lookOnlyAction, LOOK_ONLY_NOTE, LOOK_ONLY_STOP } from "@/lib/edit-budget-policy";
 import { createStallTracker, STALL_NOTE } from "@/lib/agent-tools-policy";
 import { consumeStream, convertToModelMessages, createUIMessageStream, createUIMessageStreamResponse, streamText, stepCountIs, tool, type UIMessage } from "ai";
 import { z } from "zod";
@@ -1154,7 +1154,7 @@ export const Route = createFileRoute("/api/public/chat")({
             };
             const basePrepare = (opts: any): any => {
                 createPrepareStep(needsFileChange, trace)(opts);
-                const editNote = (lookOnlyAction(stepsWithoutEdit, needsFileChange) === "nudge" ? `\n\n${LOOK_ONLY_NOTE}` : "") + (stalled ? `\n\n${STALL_NOTE}` : "");
+                const editNote = (lookOnlyAction(stepsWithoutEdit, needsFileChange, !!checklist) === "nudge" ? `\n\n${LOOK_ONLY_NOTE}` : "") + (stalled ? `\n\n${STALL_NOTE}` : "");
                 stalled = false;
                 if (!cfPool) return editNote ? { system: systemPrompt + editNote } : undefined;
                 const total = Math.round(baseNeurons + attemptNeurons);
@@ -1200,8 +1200,8 @@ export const Route = createFileRoute("/api/public/chat")({
                 for (const p of editedNow) progressModel.files.add(p);
                 const acted = actionDoneInStep(step);
                 if (acted) actionDone = true;
-                stepsWithoutEdit = editedNow.length || acted ? 0 : stepsWithoutEdit + 1;
-                if (lookOnlyAction(stepsWithoutEdit, needsFileChange) === "stop") { lookOnlyHit = true; trace.log("budget.look_only_stop", { detail: { steps: stepsWithoutEdit } }); replyTexts.push(`I stopped after ${stepsWithoutEdit} steps of looking around without changing any file, so I don't keep running without progress. Tell me to continue, or give me the access or command I said is missing.`); }
+                stepsWithoutEdit = editedNow.length || acted || sqlWriteInStep(step) ? 0 : stepsWithoutEdit + 1;
+                if (lookOnlyAction(stepsWithoutEdit, needsFileChange, !!checklist) === "stop") { lookOnlyHit = true; trace.log("budget.look_only_stop", { detail: { steps: stepsWithoutEdit } }); replyTexts.push(`I stopped after ${stepsWithoutEdit} steps of looking around without changing any file, so I don't keep running without progress. Tell me to continue, or give me the access or command I said is missing.`); }
                 let last = "";
                 for (const c of (step?.toolCalls ?? []) as any[]) {
                   const path = c?.input?.path ?? c?.args?.path;
@@ -1613,7 +1613,7 @@ export const Route = createFileRoute("/api/public/chat")({
             buildNote += `\n\n${problem}${note}`;
             if (next.go) {
               const headers = recoveryHeaders(effortHeaders, { engine: "openrouter", provider: current.ref.provider, model: current.ref.model });
-              startNext = () => startPart({ projectId, userId, state: next.state, headers });
+              startNext = () => startPart({ projectId, userId, state: next.state, headers, notes: replyTexts.join("\n\n").slice(-2500) });
               // The part ended, not the build: the next one carries on from the saved files.
               if (!userStopped && outcome !== "finished") { if (outcome === "failed" && lastError) buildNote = `\n\nThis part was cut off: ${lastError.slice(0, 200)}${buildNote}`; outcome = "finished"; }
             } else if (outcome !== "finished") replyTexts.push(note);

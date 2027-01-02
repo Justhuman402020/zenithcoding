@@ -25,12 +25,12 @@ export async function planNextPart(i: { projectId: string; jobId: string; model:
 }
 
 /** A fresh run with only the part's instructions: cheaper than dragging the whole chat along. */
-export async function startPart(i: { projectId: string; userId: string; state: PartState; headers: Record<string, string> }): Promise<string> {
+export async function startPart(i: { projectId: string; userId: string; state: PartState; headers: Record<string, string>; notes?: string }): Promise<string> {
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   const db = supabaseAdmin as any;
   const { data: busy } = await db.from("chat_jobs").select("id").eq("project_id", i.projectId).in("status", ["queued", "running"]).limit(1);
   if (busy?.length) throw new Error("Another build is already running");
-  const prompt = partPrompt(i.state);
+  const prompt = partPrompt(i.state, i.notes);
   const { data: job, error } = await db.from("chat_jobs").insert({
     project_id: i.projectId, user_id: i.userId, request_key: crypto.randomUUID(), status: "queued", prompt, visual_required: false,
     resume_payload: { messages: [{ id: crypto.randomUUID(), role: "user", parts: [{ type: "text", text: prompt }] }], headers: i.headers },
